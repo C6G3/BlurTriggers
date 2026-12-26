@@ -36,8 +36,8 @@ using OfAddOn = std::function<std::optional<std::string>(const std::string& file
 using BuiltIn = std::map<std::string, std::string_view>;
 
 /// The files with settings and sounds. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
-/// BlurTriggers.ini of its own and a folder "trigger sounds". In the folder BlurTriggers next to the plugin, the player can
-/// have settings for a single car, such as chiron.ini, and sounds that take the place of those in the plugin.
+/// BlurTriggers.ini of its own and a folder "trigger sounds". The player can make a folder BlurTriggers next to the
+/// plugin, with settings for a single car, such as chiron.ini, and sounds that take the place of those in the plugin.
 class Files {
 public:
     Files(const std::filesystem::path& pluginFile, BuiltIn builtIn);

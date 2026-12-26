@@ -33,7 +33,6 @@ That's all. These are there now:
 | --- | --- |
 | `[game folder]\dinput8.dll` | the ASI loader, which loads plugins into the game |
 | `[game folder]\scripts\BlurTriggers.asi` | the plugin, with its sounds |
-| `[game folder]\scripts\BlurTriggers` | this text and the licences, and room for sounds of your own |
 | `[game folder]\scripts\BlurTriggers.ini` | your settings. The plugin writes this file when the game starts for the first time |
 
 An update goes the same way, and your settings stay.
@@ -46,8 +45,8 @@ Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line i
 pointer is and how long it stays, the dots, how loud everything is, and for every trigger its text, its colour, its size and its
 place. You can change that while the game runs: save the file, go back into the game, and it is done.
 
-**Other sounds:** put a `.wav` file into `[game folder]\scripts\BlurTriggers` that has the name of the one it shall replace, for
-example `door open.wav`. The names are in the settings.
+**Other sounds:** make a folder `[game folder]\scripts\BlurTriggers`, and put a `.wav` file into it that has the name of the one it
+shall replace, for example `door open.wav`. The names are in the settings.
 
 **Something else than opening:** with [BlurScriptHook](https://github.com/C6G3/BlurScriptHook) 0.10 or newer, a trigger can run a
 function of one of your Lua scripts, and that can be anything.
@@ -75,8 +74,9 @@ Look into `[game folder]\scripts\BlurTriggers.log`. The plugin writes it anew wh
 
 ## Thanks
 
-[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip,
-[TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook, and Joseph SARDIN for the recordings behind the sounds, which he
+[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip
+([licence](third_party/ultimate-asi-loader/LICENSE.txt)), [TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook
+([licence](third_party/minhook/LICENSE.txt)), and Joseph SARDIN for the recordings behind the sounds, which he
 gives away for any use at [bigsoundbank.com](https://bigsoundbank.com). The makers of BeamNG.drive had the idea of clicking things in
 a car long before.
 

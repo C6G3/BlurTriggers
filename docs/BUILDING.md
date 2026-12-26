@@ -54,7 +54,7 @@ Neither has to be there.
 | `src/AddOn`, `src/Scripts` | the other plugins |
 | `src/game` | the places in `Blur.exe` the plugin uses, and what cars and cameras look like in memory |
 | `src/Plugin` | the start, the functions of the game it steps into, and what scripts can call |
-| `src/BlurTriggers.ini`, `sounds` | the settings as they are at first, and the sounds. Both are inside the plugin |
+| `src/BlurTriggers.ini`, `sounds` | the settings as they are at first, and the sounds. Both are inside the plugin, and so are the licences |
 | `tests` | `triggers_test` tries all that works without the game; `drawings_test` and `painter_test` make pictures to look at |
 | `tools` | `make_game_bytes.py` notes the first bytes of every function used; `get_loader.ps1` gets the ASI loader |
 | `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the licence of the ASI loader |

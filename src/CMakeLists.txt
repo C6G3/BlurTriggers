@@ -20,7 +20,8 @@ add_library(BlurTriggers MODULE Plugin.cpp plugin.rc)
 target_link_libraries(BlurTriggers PRIVATE blur_triggers)
 configure_file(version.h.in version.h @ONLY)
 target_include_directories(BlurTriggers PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-# The settings and the sounds are a part of the resource file: build it again when they change.
+# The settings, the sounds and the licences are a part of the resource file: build it again when they change.
 file(GLOB sounds CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/sounds/*.wav")
-set_source_files_properties(plugin.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/BlurTriggers.ini;${sounds}")
+file(GLOB licences CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/third_party/*/LICENSE.txt")
+set_source_files_properties(plugin.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/BlurTriggers.ini;${sounds};${licences}")
 set_target_properties(BlurTriggers PROPERTIES SUFFIX ".asi")

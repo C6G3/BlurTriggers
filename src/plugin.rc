@@ -16,6 +16,11 @@ WINDOW       WAVE "../sounds/window.wav"
 SMALL_MOTOR  WAVE "../sounds/small motor.wav"
 CLICK        WAVE "../sounds/click.wav"
 
+// The licences that have to go along with the plugin, MinHook and the ASI loader. So the zip needs no folder for texts.
+LICENSE_OF_BLURTRIGGERS RCDATA "../LICENSE"
+LICENSE_OF_MINHOOK      RCDATA "../third_party/minhook/LICENSE.txt"
+LICENSE_OF_DINPUT8      RCDATA "../third_party/ultimate-asi-loader/LICENSE.txt"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION TRIGGERS_VERSION_NUMBERS
 PRODUCTVERSION TRIGGERS_VERSION_NUMBERS

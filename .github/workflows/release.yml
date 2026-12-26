@@ -33,12 +33,7 @@ jobs:
       - name: Pack
         run: |
           $zip = "BlurTriggers-$env:GITHUB_REF_NAME.zip".Replace('/', '-')
-          $texts = New-Item dist\scripts\BlurTriggers -ItemType Directory
-          Copy-Item README.md $texts
-          Copy-Item LICENSE "$texts\LICENSE.txt"
-          Copy-Item third_party\ultimate-asi-loader\LICENSE.txt "$texts\LICENSE of dinput8.dll.txt"
-          Copy-Item third_party\minhook\LICENSE.txt "$texts\LICENSE of MinHook.txt"
-          Compress-Archive -Path dist\* -DestinationPath $zip
+          Compress-Archive -Path dist\* -DestinationPath $zip # the licences are inside the plugin: see plugin.rc
           "ZIP=$zip" | Add-Content $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4
