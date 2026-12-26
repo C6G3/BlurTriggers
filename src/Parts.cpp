@@ -1,0 +1,241 @@
+#include "Parts.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+
+namespace triggers {
+namespace {
+
+struct Named {
+    std::string_view name;
+    int number;
+};
+
+/// Wheels aren't here: they turn all the time anyway.
+constexpr Named kKindNames[] = {
+    {"Bonnet", kBonnet},     {"Boot", kBoot},         {"Door", kDoor},           {"Wing", 12},           {"Bumper", 13},
+    {"Mirror", kMirror},     {"Exhaust", 15},         {"LicensePlate", 16},      {"SteeringWheel", 17},  {"HandBrake", 18},
+    {"GearStick", 19},       {"PaddleShift", 20},     {"SignalStalk", 21},       {"Window", kWindow},    {"WindowInterior", 23},
+    {"Wiper", 24},           {"HeadLight", 26},       {"RearLight", 27},         {"FogLight", 28},       {"BrakeLight", 29},
+    {"ReverseLight", 30},    {"RunningLight", 31},    {"SignalLight", 32},       {"RearAndBrakeLight", 33},
+    {"HeadLightCover", 34},  {"FogLightCover", 35},   {"RearLightCover", 36},
+};
+
+enum Place : int { kNoPlace, kFrontLeft, kFrontRight, kBackLeft, kBackRight, kLeft, kRight, kCentre, kFront, kBack };
+
+constexpr Named kPlaceNames[] = {
+    {"FrontLeft", kFrontLeft}, {"FrontRight", kFrontRight}, {"BackLeft", kBackLeft}, {"BackRight", kBackRight}, {"Left", kLeft},
+    {"Right", kRight},         {"Centre", kCentre},         {"Front", kFront},       {"Back", kBack},           {"Top", 10},
+    {"TopLeft", 11},           {"TopRight", 12},            {"Bottom", 13},          {"BottomLeft", 14},        {"BottomRight", 15},
+};
+
+/// Only the letters, small.
+std::string lettersOf(std::string_view text)
+{
+    std::string letters;
+    for (const char c : text)
+        if (std::isalpha(static_cast<unsigned char>(c)))
+            letters += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return letters;
+}
+
+std::string_view nameIn(const auto& names, int number)
+{
+    const auto* found = std::ranges::find(names, number, &Named::number);
+    return found != std::end(names) ? found->name : std::string_view();
+}
+
+bool isLeft(PartName part) { return part.place == kLeft || part.place == kFrontLeft || part.place == kBackLeft; }
+
+} // namespace
+
+std::optional<PartName> partNamed(std::string_view text)
+{
+    if (text.starts_with("e_") || text.starts_with("E_"))
+        text.remove_prefix(2);
+    const std::string wanted = lettersOf(text);
+    for (const Named& kind : kKindNames) {
+        const std::string name = lettersOf(kind.name);
+        if (!wanted.starts_with(name))
+            continue;
+        const std::string rest = wanted.substr(name.size());
+        if (rest.empty())
+            return PartName{kind.number, kNoPlace};
+        for (const Named& place : kPlaceNames)
+            if (lettersOf(place.name) == rest)
+                return PartName{kind.number, place.number};
+    }
+    return std::nullopt;
+}
+
+std::string nameOf(PartName part)
+{
+    std::string name(nameIn(kKindNames, part.kind));
+    if (const std::string_view place = nameIn(kPlaceNames, part.place); !place.empty())
+        name.append(" ").append(place);
+    return name;
+}
+
+std::vector<PartName> otherNames(PartName part)
+{
+    constexpr std::array<std::array<int, 2>, 3> kAlike = {{{kLeft, kFrontLeft}, {kRight, kFrontRight}, {kNoPlace, kCentre}}};
+    std::vector<PartName> names{part};
+    for (const auto& [one, other] : kAlike) {
+        if (part.place == one)
+            names.push_back({part.kind, other});
+        if (part.place == other)
+            names.push_back({part.kind, one});
+    }
+    if (part.place == kNoPlace && (part.kind == kBonnet || part.kind == kBoot))
+        names.push_back({part.kind, part.kind == kBonnet ? kFront : kBack});
+    return names;
+}
+
+Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame)
+{
+    constexpr Vec3 kUp{0, 1, 0}, kDown{0, -1, 0};
+    constexpr float kEdge = 0.05f; // a hinge sits a little inside of the edge
+    const Vec3 middle = box.middle();
+    const float outerSide = isLeft(part) ? box.low.x : box.high.x, inwards = isLeft(part) ? 1.0f : -1.0f;
+    switch (part.kind) {
+    case kDoor: {
+        // Upright, just inside of its front edge and of the car's skin. (The rat rod's doors hang at the back.)
+        constexpr float kInside = 0.012f;
+        const bool hangsAtTheBack = ofGame && ofGame->point.z < middle.z;
+        const float furthest = std::abs(outerSide) - kInside;
+        const float side = ofGame ? std::min(std::abs(ofGame->point.x), furthest) : furthest - 0.02f;
+        return {{-inwards * side, middle.y, hangsAtTheBack ? box.low.z + kInside : box.high.z - kInside}, isLeft(part) != hangsAtTheBack ? kUp : kDown};
+    }
+    case kMirror: // folds back, towards the side window
+        return {{(isLeft(part) ? box.high.x : box.low.x) - kEdge * inwards, middle.y, middle.z}, isLeft(part) ? kDown : kUp};
+    case kBonnet:
+        return ofGame.value_or(Line{{0, box.high.y - 0.03f, box.low.z + kEdge}, {-1, 0, 0}});
+    case kBoot:
+        return ofGame.value_or(Line{{0, box.high.y - 0.03f, box.high.z - kEdge}, {1, 0, 0}});
+    default:
+        return ofGame.value_or(Line{middle, kUp});
+    }
+}
+
+Vec3 usualPoint(PartName part, const Box& box, const Line& hinge, bool fromInside)
+{
+    // Measured on the 3D models of all 80 cars: there the surface is this far from the box, give or take a few centimetres.
+    const Vec3 middle = box.middle(), size = box.size();
+    const bool hangsInFront = hinge.point.z > middle.z;
+    switch (part.kind) {
+    case kDoor: {
+        if (fromInside) // below the window, where one finds it from the seat
+            return {isLeft(part) ? box.high.x - 0.075f : box.low.x + 0.075f, box.low.y + 0.65f * std::min(size.y, 0.8f), box.low.z + 0.6f * size.z};
+        const float side = isLeft(part) ? box.low.x + 0.025f : box.high.x - 0.025f;
+        return {side, box.low.y + 0.45f * size.y, hangsInFront ? box.low.z + 0.2f * size.z : box.high.z - 0.2f * size.z};
+    }
+    case kBonnet:
+        if (hangsInFront) // as in a Corvette
+            return {middle.x, box.high.y - 0.1f * size.y, box.low.z + 0.12f * size.z};
+        return {middle.x, box.low.y + 0.45f * size.y, box.high.z - 0.15f * size.z};
+    case kBoot:
+        if (hinge.direction.x < 0) // opens to the back: a tailgate
+            return {middle.x, box.high.y - 0.1f * size.y, box.high.z - 0.1f * size.z};
+        return {middle.x, box.low.y + 0.3f * size.y, box.low.z + 0.05f};
+    default:
+        return middle;
+    }
+}
+
+Box cabinFrom(const Box& door, float top)
+{
+    // A little smaller than it is, so that nothing on its outside counts as behind it.
+    const float half = std::max(std::max(std::abs(door.low.x), std::abs(door.high.x)) - 0.3f, 0.2f);
+    const float bottom = door.low.y + 0.6f * std::min(door.size().y, 0.8f);
+    return {{-half, bottom, door.low.z - 0.35f}, {half, std::max(top - 0.03f, bottom + 0.1f), door.high.z - 0.15f}};
+}
+
+bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& cabin)
+{
+    const Vec3 way = camera - point;
+    if (part.kind == kDoor || part.kind == kMirror || part.kind == kWindow) {
+        // It looks to its side. Seen as flat as this, it is still there.
+        constexpr float kGrazing = 0.02f;
+        const float outwards = point.x < 0 ? -way.x : way.x;
+        if (outwards + 0.15f * way.y < kGrazing * length(way))
+            return true;
+    }
+    // Does the straight way to the camera go through the cabin?
+    float enters = 0, leaves = 1;
+    const auto between = [&](float from, float step, float low, float high) {
+        if (std::abs(step) < 1e-6f)
+            return from > low && from < high;
+        const float one = (low - from) / step, other = (high - from) / step;
+        enters = std::max(enters, std::min(one, other));
+        leaves = std::min(leaves, std::max(one, other));
+        return enters < leaves;
+    };
+    return between(point.x, way.x, cabin.low.x, cabin.high.x) && between(point.y, way.y, cabin.low.y, cabin.high.y)
+        && between(point.z, way.z, cabin.low.z, cabin.high.z);
+}
+
+bool isInTheCabin(PartName part)
+{
+    constexpr int kKinds[] = {17, 18, 19, 20, 21, 23}; // SteeringWheel, HandBrake, GearStick, PaddleShift, SignalStalk, WindowInterior
+    return std::ranges::find(kKinds, part.kind) != std::end(kKinds);
+}
+
+bool isInReachFromInside(PartName part) { return isInTheCabin(part) || part.kind == kDoor || part.kind == kMirror || part.kind == kWindow; }
+
+Frame Way::moved(const Frame& shut, float amount) const
+{
+    Frame frame = shut;
+    if (hinge && degrees != 0)
+        frame = frame.turnedAround(hinge->point, normalized(hinge->direction, {0, 1, 0}), degrees * kRadians * amount);
+    frame.place = frame.place + slide * amount;
+    return frame;
+}
+
+void Motion::moveTo(float aim)
+{
+    m_aim = std::clamp(aim, 0.0f, 1.0f);
+    m_atRest = m_atRest && m_aim == m_amount;
+}
+
+void Motion::update(float seconds, float duration, Drive drive)
+{
+    constexpr float kStep = 1.0f / 240; // so that it doesn't matter how many pictures per second there are
+    duration = std::max(duration, 0.05f);
+    for (float left = std::min(seconds, 0.25f); left > 0 && !m_atRest; left -= kStep)
+        step(std::min(left, kStep), duration, drive);
+}
+
+void Motion::step(float seconds, float duration, Drive drive)
+{
+    const float way = m_aim - m_amount;
+    if (drive == Drive::Motor) {
+        m_speed = way < 0 ? -1 / duration : 1 / duration;
+        m_atRest = std::abs(way) <= seconds / duration;
+        m_amount = m_atRest ? m_aim : m_amount + m_speed * seconds;
+        return;
+    }
+    if (m_aim == 0) { // it falls, faster and faster, and springs back a little
+        constexpr float kBounce = 0.12f, kGentle = 0.35f;
+        m_speed -= 2.4f / (duration * duration) * seconds;
+        m_amount += m_speed * seconds;
+        if (m_amount <= 0) {
+            m_atRest = -m_speed * duration < kGentle;
+            m_speed = m_atRest ? 0 : -m_speed * kBounce;
+            m_amount = 0;
+        }
+        return;
+    }
+    // A weight on a spring, with enough friction to swing over only once.
+    constexpr float kFriction = 0.8f, kStill = 0.0005f;
+    const float stiffness = 5 / duration;
+    m_speed += (stiffness * stiffness * way - 2 * kFriction * stiffness * m_speed) * seconds;
+    m_amount = std::max(m_amount + m_speed * seconds, 0.0f);
+    if (std::abs(m_aim - m_amount) < kStill && std::abs(m_speed) < kStill * stiffness) {
+        m_amount = m_aim;
+        m_speed = 0;
+        m_atRest = true;
+    }
+}
+
+} // namespace triggers

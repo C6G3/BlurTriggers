@@ -1,0 +1,65 @@
+#pragma once
+// BlurTriggers.ini: the triggers, and how pointer and bubbles look.
+
+#include "Triggers.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace triggers {
+
+struct Settings {
+    Pointer::Settings pointer;
+    bool dots = true;   ///< what could be clicked shows a small dot, as long as the pointer is there
+    float volume = 0.8f;
+    bool trace = false; ///< writes the parts of a car to the log, and now and then where everything is
+    std::vector<Trigger> triggers;
+};
+
+/// Reads the texts of the ini for all cars and of those for a single one: there a section of the same name changes only the
+/// lines it has, and other sections come in addition. `complain` hears about every line that makes no sense; it then counts
+/// as if it wasn't there.
+Settings settingsFrom(const std::vector<std::string>& texts, const std::function<void(const std::string&)>& complain);
+
+/// "open 65", "slide 0 -0.3 0" or "loosen 65". Nothing when it is none of these.
+std::optional<Action> actionFrom(std::string_view text);
+
+/// Gives the content of a file that an add-on car brings along, or nothing.
+using OfAddOn = std::function<std::optional<std::string>(const std::string& file)>;
+
+/// The sounds inside the plugin, by their names: "door open.wav".
+using BuiltIn = std::map<std::string, std::string_view>;
+
+/// The files with settings and sounds. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
+/// BlurTriggers.ini of its own and a folder "trigger sounds". In the folder BlurTriggers next to the plugin, the player can
+/// have settings for a single car, such as chiron.ini, and sounds that take the place of those in the plugin.
+class Files {
+public:
+    Files(const std::filesystem::path& pluginFile, BuiltIn builtIn);
+
+    /// Writes BlurTriggers.ini when there is none yet. It is inside the plugin and not beside it in its zip, because then an
+    /// update would take everybody's own triggers away.
+    void createSettings(std::string_view text) const;
+
+    /// Reads the settings for a car: its names in the game, such as "bmw_m3e92_drift", the most exact one last, and what it
+    /// brings along. Without a name: only what counts for all.
+    Settings load(const std::vector<std::string>& names, OfAddOn ofAddOn);
+    /// Has anybody written to the settings next to the plugin since then?
+    bool hasChanged() const;
+    /// The content of a .wav file, for the car that was loaded. Nothing when there is none of this name.
+    std::optional<std::string> sound(const std::string& name) const;
+
+private:
+    std::filesystem::path m_settings, m_folder;
+    BuiltIn m_builtIn;
+    std::vector<std::filesystem::path> m_ofCar; ///< also those that aren't there: they may come
+    std::vector<std::filesystem::file_time_type> m_written;
+    OfAddOn m_ofAddOn;
+};
+
+} // namespace triggers

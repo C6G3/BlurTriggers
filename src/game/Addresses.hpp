@@ -1,0 +1,35 @@
+#pragma once
+// Every place in Blur.exe that the plugin touches. Blur.exe is always loaded at 0x00400000, so these addresses never move.
+// They belong to one build of the game: GameCheck.cpp compares the code at each of them before the plugin changes anything.
+
+#include <cstdint>
+
+namespace blur::address {
+
+/// The cameras, once per picture: afterwards every camera is where the picture is taken from (cameras in ECX, seconds).
+inline constexpr std::uintptr_t kShowCameras = 0x00409710;
+
+/// The car behind the number that a camera keeps (pointer to the number, cdecl), or null.
+inline constexpr std::uintptr_t kVehicle = 0x00410080;
+
+/// The list of all cars, and a function that finds one by its number (list in ECX), or null.
+inline constexpr std::uintptr_t kCarList = 0x01222130;
+inline constexpr std::uintptr_t kFindCar = 0x004809E0;
+
+/// Gets a drawn car ready for the next picture (drawn car in ECX). Here the game itself loosens and fastens parts.
+inline constexpr std::uintptr_t kReadyCar = 0x006FEBD0;
+
+/// Lets a part swing between two angles, by the game's physics (part in ECX, radians, radians), and fastens it again (part
+/// in ECX). The makers used both for doors that open in their films. Nothing happens to a part without a hinge.
+inline constexpr std::uintptr_t kLetSwing = 0x00711540;
+inline constexpr std::uintptr_t kFasten = 0x007115D0;
+
+/// What Windows tells the game's window (window in ECX, handle, message, two numbers).
+inline constexpr std::uintptr_t kWindowMessage = 0x0084AE70;
+
+/// Here stands the address of the object that shows the pictures, null until the game has started. It keeps the game's
+/// IDirect3DDevice9.
+inline constexpr std::uintptr_t kDisplay = 0x01143798;
+inline constexpr std::uintptr_t kDeviceInDisplay = 0xC60;
+
+} // namespace blur::address

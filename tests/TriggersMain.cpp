@@ -1,0 +1,353 @@
+// Tries everything that works without the game: the parts and how they open, which trigger the pointer is at, the pointer
+// itself, the settings and the sounds.
+
+#include "AddOn.hpp"
+#include "Parts.hpp"
+#include "Settings.hpp"
+#include "Sounds.hpp"
+#include "Triggers.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+using namespace triggers;
+
+namespace {
+
+int g_failed = 0;
+
+void check(bool good, const char* what)
+{
+    std::printf("%s  %s\n", good ? "ok    " : "WRONG ", what);
+    if (!good)
+        ++g_failed;
+}
+
+bool alike(float a, float b, float slack = 1e-3f) { return std::abs(a - b) <= slack; }
+bool alike(const Vec3& a, const Vec3& b, float slack = 1e-3f) { return length(a - b) <= slack; }
+
+PartName named(const char* text) { return partNamed(text).value_or(PartName{}); }
+
+std::string contentOf(const std::filesystem::path& file)
+{
+    std::ifstream stream(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(stream), {}};
+}
+
+void names()
+{
+    check(named("Door Left") == PartName{kDoor, 5} && named("e_door_left") == PartName{kDoor, 5}, "a part has the game's name or a plain one");
+    check(named("wing backleft") == PartName{12, 3} && named("Bonnet") == PartName{kBonnet, 0}, "small letters are fine, and a part without a side");
+    check(!partNamed("Door Upwards") && !partNamed("Sunroof") && !partNamed(""), "what isn't a part is none");
+    check(nameOf({kDoor, 6}) == "Door Right" && partNamed(nameOf({22, 1})) == PartName{22, 1}, "a name leads back to its part");
+    const std::vector<PartName> doors = otherNames({kDoor, 5});
+    check(doors.size() == 2 && doors[1] == PartName{kDoor, 1}, "some cars say \"front left\" where others say \"left\"");
+}
+
+/// Where a point of a part is when the part is open.
+Vec3 opened(const char* part, const Box& box, const std::optional<Line>& ofGame, float degrees, const Vec3& point)
+{
+    return Way{usualHinge(named(part), box, ofGame), degrees, {}}.moved(point, 1);
+}
+
+void hinges()
+{
+    // The left door of the Dodge Challenger, with the hinge the game has for it.
+    const Box left{{-0.95f, -0.11f, -0.61f}, {-0.73f, 0.72f, 0.80f}};
+    const Line ofGame{{-0.933f, 0.44f, 0.79f}, {-0.2f, 0.8f, 0}};
+    const Vec3 end{-0.95f, 0.3f, -0.6f};
+    const Vec3 open = opened("Door Left", left, ofGame, 65, end);
+    check(open.x < -1.9f && alike(open.y, end.y), "a left door opens to the left, and doesn't droop");
+    check(opened("Door Left", left, std::nullopt, 65, end).x < -1.9f, "... also when the game has no hinge for it");
+    const Box right{{0.73f, -0.11f, -0.61f}, {0.95f, 0.72f, 0.80f}};
+    check(opened("Door Right", right, Line{{0.92f, 0.44f, 0.79f}, {-0.2f, -0.8f, 0.6f}}, 65, {0.95f, 0.3f, -0.6f}).x > 1.9f, "a right door opens to the right");
+    const Vec3 front{-0.94f, 0.3f, 0.79f};
+    for (const std::optional<Line>& hinge : {std::optional(ofGame), std::optional<Line>(), std::optional(Line{{-1.2f, 0.4f, 0.55f}, {-0.2f, 0.8f, 0}})})
+        check(length(opened("Door Left", left, hinge, 65, front) - front) < 0.05f, "... and its front edge stays at the body, also when the game's hinge is somewhere else");
+
+    // The rat rod's doors hang at the back.
+    const Box rat{{-0.79f, -0.25f, -0.80f}, {-0.50f, 0.88f, 0.12f}};
+    const Line atTheBack{{-0.89f, 0.49f, -0.92f}, {-0.2f, -0.8f, 0}};
+    check(opened("Door Left", rat, atTheBack, 65, {-0.7f, 0.3f, 0.1f}).x < -1.4f, "a door that hangs at the back opens at the front");
+    check(usualPoint(named("Door Left"), rat, atTheBack).z > -0.2f && usualPoint(named("Door Left"), left, ofGame).z < -0.2f, "the point is where the handle is");
+    const Vec3 inside = usualPoint(named("Door Left"), left, ofGame, true);
+    check(inside.x > -0.9f && inside.z > 0 && inside.y > 0.3f, "... and another one is inside, ahead of the seat");
+
+    const Box bonnet{{-0.7f, 0.35f, 0.70f}, {0.7f, 0.63f, 1.94f}};
+    check(opened("Bonnet", bonnet, std::nullopt, 55, {0, 0.4f, 1.9f}).y > 1.2f, "a bonnet goes up at the front");
+    const Line corvette{{0, 0.36f, 1.93f}, {1, 0, 0}};
+    check(opened("Bonnet", bonnet, corvette, 55, {0, 0.6f, 0.75f}).y > 1.2f, "a Corvette's goes up at the back");
+    const Box boot{{-0.7f, 0.4f, -2.3f}, {0.7f, 0.85f, -1.6f}};
+    check(opened("Boot", boot, std::nullopt, 60, {0, 0.5f, -2.25f}).y > 1.0f, "a boot goes up at the back");
+
+    const Box mirror{{-1.1f, 0.55f, 0.35f}, {-0.8f, 0.7f, 0.55f}};
+    const Vec3 folded = opened("Mirror Left", mirror, std::nullopt, 60, {-1.1f, 0.6f, 0.45f});
+    check(folded.x > -1.05f && folded.z < 0.3f, "a mirror folds back, towards the window");
+
+    const Way window{std::nullopt, 0, {0, -0.3f, 0}};
+    check(alike(window.moved(Vec3{1, 2, 3}, 0.5f), {1, 1.85f, 3}), "a window slides down");
+}
+
+void motion()
+{
+    Motion motion;
+    check(motion.isAtRest() && motion.amount() == 0, "a part is shut at first");
+    motion.moveTo(1);
+    float furthest = 0;
+    for (int i = 0; i < 24; ++i) {
+        motion.update(1.0f / 60, 0.8f);
+        furthest = std::max(furthest, motion.amount());
+    }
+    check(motion.amount() > 0.5f && motion.amount() < 1, "after 0.4 of 0.8 seconds it is more than half open");
+    for (int i = 0; i < 120; ++i) {
+        motion.update(1.0f / 60, 0.8f);
+        furthest = std::max(furthest, motion.amount());
+    }
+    check(motion.isAtRest() && motion.amount() == 1 && furthest > 1.005f && furthest < 1.05f, "it goes a little too far, comes back and rests");
+    motion.moveTo(0);
+    for (int i = 0; i < 24; ++i)
+        motion.update(1.0f / 60, 0.8f);
+    check(motion.amount() > 0.5f && motion.amount() < 0.9f, "it falls shut: slowly at first");
+    float least = 1, bounce = 0;
+    for (int i = 0; i < 60; ++i) {
+        motion.update(1.0f / 60, 0.8f);
+        if (least == 0)
+            bounce = std::max(bounce, motion.amount());
+        least = std::min(least, motion.amount());
+    }
+    check(motion.isAtRest() && motion.amount() == 0 && least >= 0 && bounce < 0.03f, "... and shut it is shut, after a tiny bounce");
+
+    Motion window;
+    window.moveTo(1);
+    for (int i = 0; i < 48; ++i)
+        window.update(1.0f / 60, 1.6f, Motion::Drive::Motor);
+    check(alike(window.amount(), 0.5f, 0.01f), "a motor takes a window half the way in half the time");
+    for (int i = 0; i < 49; ++i)
+        window.update(1.0f / 60, 1.6f, Motion::Drive::Motor);
+    check(window.isAtRest() && window.amount() == 1, "... and stops at its end");
+
+    Motion slow, fast;
+    slow.moveTo(1);
+    fast.moveTo(1);
+    for (int i = 0; i < 7; ++i)
+        slow.update(1.0f / 14, 0.8f);
+    for (int i = 0; i < 60; ++i)
+        fast.update(1.0f / 120, 0.8f);
+    check(alike(slow.amount(), fast.amount(), 0.01f), "14 or 120 pictures per second make no difference");
+    fast.moveTo(7);
+    check(fast.aim() == 1, "nothing opens further than it can");
+}
+
+void picking()
+{
+    Picture picture;
+    picture.camera.place = {-5, 1, 0}; // to the left of the car, looking at it
+    picture.camera.axes = {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};
+    picture.fieldOfView = 65 * kRadians;
+    const Vec3 door{-0.9f, 0.3f, -0.2f};
+    const std::optional<Picture::Pixel> pixel = picture.pixelOf(door);
+    check(pixel && pixel->x > 960 && pixel->y > 540, "what is lower and to the right is there on the screen");
+    const Vec3 through = picture.through(*pixel);
+    check(alike(normalized(door - picture.camera.place, {}), through), "a pixel leads back to the place");
+    check(!picture.pixelOf({-9, 1, 0}), "what is behind the camera isn't on the screen");
+
+    std::vector<Handle> handles(3);
+    handles[0] = {true, door};
+    handles[1] = {false, {0.9f, 0.3f, -0.2f}}; // the other door, behind this one
+    handles[2] = {true, {-0.7f, 0.5f, 1.5f}};
+    check(handleAt(handles, picture, *pixel, -1) == 0, "the pointer is at the door on this side");
+    handles[0].isInSight = false;
+    check(handleAt(handles, picture, *picture.pixelOf(handles[1].place), -1) == -1, "one can't reach what isn't in sight");
+    handles[0].isInSight = true;
+    check(handleAt(handles, picture, {200, 200}, -1) == -1, "far away from everything there is nothing");
+    std::vector<Handle> close(2);
+    close[0] = {true, picture.camera.place + Vec3{0.4f, 0, 0.05f}}; // at arm's length
+    close[1] = {true, picture.camera.place + Vec3{0.4f, 0, 0.6f}};  // beside the picture, but with the pointer in its reach
+    const Picture::Pixel middle = *picture.pixelOf(close[0].place);
+    check(handleAt(close, picture, middle, -1) == 0 && handleAt(close, picture, {middle.x + 450, middle.y}, -1) == -1, "what is close doesn't fill the screen");
+    check(!picture.pixelOf(close[1].place) || handleAt({close[1]}, picture, {1, 540}, -1) == -1, "... and what is beside the picture can't be used");
+    const std::optional<Picture::Pixel> beside = picture.pixelOf(door + Vec3{0, 0.4f, 0});
+    check(handleAt(handles, picture, *beside, -1) == -1 && handleAt(handles, picture, *beside, 0) == 0, "a bubble that is there stays a little longer");
+}
+
+void sight()
+{
+    const Box cabin = cabinFrom({{-0.95f, -0.11f, -0.61f}, {-0.73f, 0.72f, 0.80f}}, 0.97f);
+    const auto sees = [&](const char* part, const Vec3& point, const Vec3& camera) { return !isHidden(named(part), point, camera, cabin); };
+    const Vec3 door{-0.93f, 0.3f, -0.3f}, bonnet{0, 0.45f, 1.7f}, boot{0, 0.6f, -2.1f};
+    const Vec3 behind{0, 1.3f, -4.9f}, before{0, 1.2f, 5}, right{5, 1, 0}, left{-5, 1, 0}, above{0, 6, 0};
+    check(sees("Bonnet", bonnet, before) && sees("Bonnet", bonnet, right) && sees("Bonnet", bonnet, left) && !sees("Bonnet", bonnet, behind), "a bonnet is seen from the front and the sides, not from behind");
+    check(sees("Boot", boot, behind) && sees("Boot", boot, right) && sees("Boot", boot, left) && !sees("Boot", boot, before), "a boot is seen from behind and the sides, not from the front");
+    check(sees("Door Left", door, left) && !sees("Door Left", door, right) && !sees("Door Left", door, behind) && sees("Door Left", door, {-3, 1.2f, -4}), "a left door is seen from the left, also from the back at an angle");
+    check(sees("Bonnet", bonnet, above) && sees("Boot", boot, above) && !sees("Door Left", {-0.93f, 0.3f, 0}, {4, 6, 0}), "from above one sees both lids");
+    check(isInReachFromInside(named("Door Left")) && !isInReachFromInside(named("Boot")), "from the seats one reaches a door, but no boot");
+    check(isInCabin({-0.4f, 0.8f, 0.2f}) && !isInCabin({0, 1.3f, -5}), "the driver sits in the cabin, the camera behind the car doesn't");
+}
+
+void pointer()
+{
+    const Pointer::Settings settings;
+    const Picture picture;
+    Pointer pointer;
+    check(!pointer.isAwake() && pointer.shown() == 0, "without a movement there is no pointer");
+    pointer.update(settings, picture, 100, 50, false, 0.016f);
+    const Picture::Pixel place = pointer.pixel(picture);
+    check(pointer.isAwake() && alike(place.x, 1060, 0.1f) && alike(place.y, 590, 0.1f), "it wakes up, and goes as far as the mouse");
+    for (int i = 0; i < 220; ++i)
+        pointer.update(settings, picture, 0, 0, false, 0.016f);
+    check(!pointer.isAwake() && pointer.shown() == 0, "three seconds later it is gone");
+    pointer.update(settings, picture, 0, 1, true, 0.016f);
+    for (int i = 0; i < 220; ++i)
+        pointer.update(settings, picture, 0, 0, true, 0.016f);
+    check(pointer.isAwake(), "at a trigger it stays longer");
+    for (int i = 0; i < 100; ++i)
+        pointer.update(settings, picture, -500, 0, false, 0.016f);
+    check(pointer.pixel(picture).x == 0, "it can't leave the screen");
+    Pointer::Settings always;
+    always.hideAfter = 0;
+    for (int i = 0; i < 1000; ++i)
+        pointer.update(always, picture, 0, 0, false, 0.016f);
+    check(pointer.isAwake() && pointer.shown() == 1 && !pointer.isInUse(), "whoever wants it to stay always has it, but not the dots");
+}
+
+void settings()
+{
+    std::vector<std::string> complaints;
+    const auto complain = [&](const std::string& complaint) { complaints.push_back(complaint); };
+    const Settings read = settingsFrom({"\xEF\xBB\xBF; a comment\r\n[Pointer]\r\nHideAfter = 5\r\nSpeed=fast\r\n[Trigger My knob]\r\n"
+                                        "Point=-0.3 0.5 0.6\r\nText=Loud | Quiet\r\nScript=radio.lua\r\nFunction=volume()\r\nButton=Wheel, left\r\n"
+                                        "Colour=#FF8000\r\nCars=Chiron, 77\r\nKey=E\r\nView=inside\r\nSize=0.5\r\nVolume=3\r\n[Something else]\r\nA=1\r\n"},
+                                       complain);
+    check(read.pointer.hideAfter == 5 && read.pointer.speed == 1 && complaints.size() == 3, "what makes no sense is left out and said");
+    check(read.triggers.size() == 1, "a trigger of one's own");
+    const Trigger& knob = read.triggers.at(0);
+    check(knob.name == "My knob" && !knob.part && knob.point == Vec3{-0.3f, 0.5f, 0.6f}, "... that sits in the car");
+    check(knob.script == "radio.lua" && knob.function == "volume", "... and runs a function of a script");
+    check(knob.buttons == std::vector{Event::Wheel, Event::Left} && !knob.listensTo(Event::Right) && knob.listensTo(Event::Key) && knob.key == 'E', "... with the wheel, a click and a key");
+    check(knob.size == 0.5f && knob.distance == 1.5f && knob.reach == 0.06f, "... small, and only for those who are close to it");
+    check(knob.colour == 0xFF8000 && knob.view == Trigger::View::Inside && knob.cars == std::vector<std::string>{"chiron", "77"}, "... with a colour, and only in two cars");
+    check(knob.textShut == "Loud" && knob.textOpen == "Quiet", "... and says two things");
+
+    complaints.clear();
+    const Settings good = settingsFrom({"[Trigger Boot]\nPart=Boot\nFunction=open\n[Trigger Horn]\nPart=SteeringWheel\nScript=horn.lua\nFunction=horn\nButton=right\n"}, complain);
+    const Trigger &boot = good.triggers.at(0), &horn = good.triggers.at(1);
+    check(complaints.empty() && boot.opensPart() && boot.textShut == "Boot" && boot.listensTo(Event::Left) && boot.listensTo(Event::Wheel), "the function that is built in opens a part, also with the wheel");
+    check(!horn.opensPart() && horn.buttons == std::vector{Event::Right} && horn.reach == 0.06f, "... one of a script hears what it wants to");
+    for (const char* bad : {"Part=Boot", "Part=Boot\nFunction=explode", "Function=open", "Part=SteeringWheel\nFunction=open", "Part=Trunk\nScript=a.lua\nFunction=b", "Part=Boot\nFunction=open\nButton=thumb",
+                            "Part=Boot\nFunction=open\nSpeed=3"}) {
+        complaints.clear();
+        settingsFrom({std::string("[Trigger Bad]\n") + bad + "\n"}, complain);
+        check(complaints.size() == 1, complaints.empty() ? bad : complaints.front().c_str());
+    }
+    complaints.clear();
+    check(settingsFrom({"[Bubble]\nSize=2\n"}, complain).triggers.empty() && complaints.size() == 1, "a section that isn't known is said, too");
+    check(actionFrom("loosen 70")->kind == Action::Kind::Loosen && actionFrom("slide 0 -0.3 0")->slide == Vec3{0, -0.3f, 0}, "what scripts can do with a part");
+    check(!actionFrom("open wide") && !actionFrom("slide 1 2") && !actionFrom("explode") && !actionFrom("") && !actionFrom("open 700"), "... and what they can't");
+
+    complaints.clear();
+    const std::string text = contentOf(FIRST_SETTINGS);
+    const Settings first = settingsFrom({text}, complain);
+    check(complaints.empty() && first.triggers.size() == 8 && first.dots && first.volume > 0 && first.pointer.hideAfter == 3, "the settings as they are at first are all understood");
+    bool complete = true;
+    for (const Trigger& trigger : first.triggers) {
+        const Opening how = usualOpening(trigger.part.value_or(PartName{}));
+        complete = complete && trigger.opensPart() && trigger.size == 1 && trigger.textShut != trigger.textOpen && trigger.listensTo(Event::Left) && trigger.listensTo(Event::Wheel);
+        for (const std::string& sound : {how.sounds.open, how.sounds.close, how.sounds.move})
+            complete = complete && (sound.empty() || std::filesystem::exists(std::filesystem::path(SOUNDS) / sound));
+        complete = complete && (!how.sounds.move.empty() || (!how.sounds.open.empty() && !how.sounds.close.empty()));
+    }
+    check(complete, "... and every trigger opens something that one hears");
+    check(first.triggers.at(6).reach < 0.2f && first.triggers.at(0).reach == 0.35f, "... mirrors only when the pointer is close to them");
+    check(usualOpening(named("Wing BackLeft"), actionFrom("slide 0 0.16 0")).sounds.move == "small motor.wav" && usualOpening(named("Door Left"), actionFrom("open 40")).sounds.open == "door open.wav",
+          "what slides has a motor, a door sounds like a door");
+}
+
+/// The files next to the plugin, and those of an add-on. `folder` is for this alone.
+void files(const std::filesystem::path& folder)
+{
+    const auto write = [&](const char* file, const char* text) {
+        std::filesystem::create_directories((folder / file).parent_path());
+        std::ofstream(folder / file, std::ios::binary) << text;
+    };
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    Files own(folder / "BlurTriggers.asi", {{"door open.wav", "usual"}, {"door close.wav", "usual"}});
+    own.createSettings("[Trigger Door]\nPart=Door Left\nReach=0.6\n");
+    own.createSettings("something else");
+    const auto doorOf = [&](const std::vector<std::string>& names, OfAddOn ofAddOn) { return own.load(names, std::move(ofAddOn)).triggers.at(0); };
+    check(doorOf({}, {}).reach == 0.6f, "the settings are written once, and then they are the player's");
+    check(own.sound("Door open.wav") == "usual" && !own.sound("trumpet.wav") && !own.sound(""), "the usual sounds are inside the plugin");
+
+    // An add-on car that brings its own.
+    const auto ofAddOn = [](const std::string& file) -> std::optional<std::string> {
+        if (file == "BlurTriggers.ini")
+            return "[Trigger door]\nReach=0.4\nSize=2\n[Trigger Wing]\nPart=Wing BackLeft\nScript=chiron.lua\nFunction=wing\n";
+        return file == "trigger sounds\\door open.wav" ? std::optional("of the add-on") : std::nullopt;
+    };
+    const Settings chiron = own.load({"chiron"}, ofAddOn);
+    check(chiron.triggers.size() == 2 && chiron.triggers.at(0).reach == 0.4f && chiron.triggers.at(0).part, "what an add-on car says counts instead of the usual, and the rest stays");
+    check(own.sound("door open.wav") == "of the add-on" && own.sound("door close.wav") == "usual", "... and so do its sounds");
+    check(doorOf({"bmw"}, [](const std::string&) { return std::optional<std::string>(); }).reach == 0.6f && own.sound("door open.wav") == "usual", "an add-on that says nothing is like every other car");
+
+    // What the player has changed.
+    write("BlurTriggers\\door close.wav", "of the player");
+    check(own.sound("door close.wav") == "of the player" && own.sound("door open.wav") == "usual", "a sound of the player takes the place of the usual one");
+    check(!own.sound("..\\BlurTriggers.ini") && !own.sound("C:\\Windows\\Media\\ding.wav"), "no name leads out of there");
+    write("BlurTriggers\\chiron.ini", "[Trigger Door]\nReach=0.3\n");
+    check(doorOf({"chiron"}, ofAddOn).reach == 0.3f && doorOf({"chiron"}, ofAddOn).size == 2, "the player has the last word about a car");
+    check(doorOf({"..\\..\\secret"}, {}).reach == 0.6f, "... that has a proper name");
+
+    own.load({"bmw", "bmw_legend"}, {});
+    check(!own.hasChanged(), "nothing has changed");
+    write("BlurTriggers\\bmw.ini", "[Trigger Door]\nReach=0.2\nSize=3\n");
+    check(own.hasChanged(), "a new file for the car is noticed");
+    write("BlurTriggers\\bmw_legend.ini", "[Trigger Door]\nReach=0.9\n");
+    const Trigger legend = doorOf({"bmw", "bmw_legend"}, {});
+    check(legend.reach == 0.9f && legend.size == 3, "a special version of a car has the lines of the usual one, and its own");
+    std::filesystem::remove_all(folder);
+    check(!fileOfAddOn(1, "BlurTriggers.ini"), "without BlurAddOns there are no add-ons");
+}
+
+void sounds()
+{
+    int good = 0, all = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(SOUNDS)) {
+        if (entry.path().extension() != ".wav")
+            continue;
+        const std::string content = contentOf(entry.path());
+        const std::optional<Wave> wave = waveFrom(content);
+        ++all;
+        good += wave && wave->format.nSamplesPerSec == 44100 && wave->format.nChannels == 1 ? 1 : 0;
+    }
+    check(good == all && all == 9, "all sounds can be read");
+    const std::string door = contentOf(std::filesystem::path(SOUNDS) / "door open.wav");
+    check(!waveFrom("") && !waveFrom("RIFF....WAVE") && !waveFrom("ID3 an .mp3 file") && !waveFrom(std::string_view(door).substr(0, 30)), "what is no sound is none");
+    const std::optional<Wave> half = waveFrom(std::string_view(door).substr(0, 5001));
+    check(half && half->samples.size() == 4956, "one that ends too early is played as far as it goes");
+
+    const Frame camera{{}, {10, 1, 0}}; // it looks forward
+    const Heard left = heardFrom(camera, {8, 1, 0}, 0.8f), ahead = heardFrom(camera, {10, 1, 6}, 0.8f);
+    check(alike(left.volume, 0.8f) && alike(left.side, -1), "what is near is loud, and heard from its side");
+    check(alike(ahead.volume, 0.4f) && alike(ahead.side, 0), "twice as far away it is half as loud");
+}
+
+} // namespace
+
+int main()
+{
+    names();
+    hinges();
+    motion();
+    picking();
+    sight();
+    pointer();
+    settings();
+    files(std::filesystem::current_path() / "triggers_test files");
+    sounds();
+    std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
+    return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

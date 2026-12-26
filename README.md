@@ -1,1 +1,84 @@
 # BlurTriggers
+
+Open the doors, the bonnet and the boot of your car in Blur (2010, PC) with the mouse. No file of the game is changed.
+
+![Opening the door and the bonnet of a Bugatti Chiron, and a Viper with everything open](docs/triggers.jpg)
+
+## In the game
+
+In a race, move the mouse: a pointer appears, and small dots show what can be opened. Bring the pointer close to one of them, and
+a bubble says what it does.
+
+| | |
+| --- | --- |
+| **left click** | opens it, or shuts it again |
+| **mouse wheel** | the same, bit by bit |
+
+That goes for doors, bonnet, boot, side windows and mirrors, in the game's own cars and in new ones, standing or at full speed,
+and you hear them. When a crash has loosened something, a click fastens it again. Three seconds after you have left the mouse
+alone, the pointer is gone.
+
+With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
+held, and sit in it: the doors open from inside, too.
+
+## Install
+
+1. Close Blur and unpack the zip into `[game folder]`, the folder where `Blur.exe` is. If Windows asks whether to replace
+   `dinput8.dll`, say yes.
+2. Start the game.
+
+That's all. These are there now:
+
+| | |
+| --- | --- |
+| `[game folder]\dinput8.dll` | the ASI loader, which loads plugins into the game |
+| `[game folder]\scripts\BlurTriggers.asi` | the plugin, with its sounds |
+| `[game folder]\scripts\BlurTriggers` | this text and the licences, and room for sounds of your own |
+| `[game folder]\scripts\BlurTriggers.ini` | your settings. The plugin writes this file when the game starts for the first time |
+
+An update goes the same way, and your settings stay.
+
+You need version 1.2 of Blur. To take the plugin out again, delete everything called `BlurTriggers` in `[game folder]\scripts`.
+
+## Settings
+
+Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line is explained in there: how large and how fast the
+pointer is and how long it stays, the dots, how loud everything is, and for every trigger its text, its colour, its size and its
+place. You can change that while the game runs: save the file, go back into the game, and it is done.
+
+**Other sounds:** put a `.wav` file into `[game folder]\scripts\BlurTriggers` that has the name of the one it shall replace, for
+example `door open.wav`. The names are in the settings.
+
+**Something else than opening:** with [BlurScriptHook](https://github.com/C6G3/BlurScriptHook) 0.10 or newer, a trigger can run a
+function of one of your Lua scripts, and that can be anything.
+
+**New cars:** a car for [BlurAddOns](https://github.com/C6G3/BlurAddOns) 0.11 or newer can bring triggers and sounds of its own. They
+count for this car only, and what it doesn't say is as in every other car.
+
+## Good to know
+
+- When you play with others in a local network, only you see your doors open. Nobody else needs the plugin for that race, and
+  BlurScriptHook has to be on your PC only, if one of your triggers runs a script.
+- The game itself leaves out the side window next to the driver of your car, so there is nothing to click there.
+- In some cars a lid turns around a point a little beside its edge. That is where the game has its hinge; it never opens that wide
+  by itself.
+
+## If something is wrong
+
+Look into `[game folder]\scripts\BlurTriggers.log`. The plugin writes it anew whenever the game starts.
+
+- **There is no such file:** the plugin wasn't loaded. Take `dinput8.dll` from the zip once more, it belongs next to `Blur.exe`.
+  Blur is a 32-bit game; with a 64-bit `dinput8.dll` nothing happens at all.
+- **"This is not the Blur.exe the plugin was made for":** the game isn't version 1.2. The plugin stays switched off then.
+- **A trigger does nothing:** the log says why, for example that there is no such script, or no such function in it.
+- **Something else?** [Write it down here](https://github.com/C6G3/BlurTriggers/issues), with the log.
+
+## Thanks
+
+[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip,
+[TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook, and Joseph SARDIN for the recordings behind the sounds, which he
+gives away for any use at [bigsoundbank.com](https://bigsoundbank.com). The makers of BeamNG.drive had the idea of clicking things in
+a car long before.
+
+Blur belongs to Activision. This project contains no files of the game. To build the plugin yourself, see
+[docs/BUILDING.md](docs/BUILDING.md).

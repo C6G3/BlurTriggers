@@ -1,0 +1,4 @@
+build/
+dist/
+research/
+__pycache__/
