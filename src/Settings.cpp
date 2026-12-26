@@ -307,6 +307,7 @@ Settings settingsFrom(const std::vector<std::string>& texts, const std::function
         else if (kind == "general") {
             reader.read("dots", settings.dots);
             reader.read("volume", settings.volume, 0, 1);
+            reader.read("stayawake", settings.staysAwake, 0, 3600);
             reader.read("trace", settings.trace);
         }
         else if (kind == "trigger") {

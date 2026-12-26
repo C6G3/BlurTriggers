@@ -134,11 +134,14 @@ void Sounds::add(const std::string& name, std::string_view file)
     m_buffers.emplace(name, wave && begin() ? bufferFor(*wave) : nullptr);
 }
 
-void Sounds::forget()
+void Sounds::forget(std::string_view beginning)
 {
-    for (auto& [name, buffer] : m_buffers)
-        release(buffer);
-    m_buffers.clear();
+    std::erase_if(m_buffers, [beginning](auto& entry) {
+        const bool isMeant = entry.first.starts_with(beginning);
+        if (isMeant)
+            release(entry.second);
+        return isMeant;
+    });
 }
 
 IDirectSoundBuffer* Sounds::copyOf(const std::string& name)

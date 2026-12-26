@@ -17,6 +17,7 @@ struct Settings {
     Pointer::Settings pointer;
     bool dots = true;   ///< what could be clicked shows a small dot, as long as the pointer is there
     float volume = 0.8f;
+    float staysAwake = 60; ///< seconds: so long one can still use the triggers of a car one has left, when it isn't one's own
     bool trace = false; ///< writes the parts of a car to the log, and now and then where everything is
     std::vector<Trigger> triggers;
 };

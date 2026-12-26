@@ -18,8 +18,13 @@ That goes for doors, bonnet, boot, side windows and mirrors, in the game's own c
 and you hear them. When a crash has loosened something, a click fastens it again. Three seconds after you have left the mouse
 alone, the pointer is gone.
 
+**Your own car** is always ready for that, also when you stand beside it or sit in another one. **Other cars** are once you have sat in
+them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
+lasts.
+
 With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
-held, and sit in it: the doors open from inside, too.
+held, and sit in it: the doors open from inside, too. With its version 0.3 or newer you can also get out, walk around your car, and get
+into others.
 
 ## Install
 
@@ -42,8 +47,8 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 ## Settings
 
 Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line is explained in there: how large and how fast the
-pointer is and how long it stays, the dots, how loud everything is, and for every trigger its text, its colour, its size and its
-place. You can change that while the game runs: save the file, go back into the game, and it is done.
+pointer is and how long it stays, the dots, how loud everything is, how long other cars stay ready after you have left them, and for
+every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
 
 **Other sounds:** make a folder `[game folder]\scripts\BlurTriggers`, and put a `.wav` file into it that has the name of the one it
 shall replace, for example `door open.wav`. The names are in the settings.

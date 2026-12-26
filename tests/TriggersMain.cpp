@@ -2,6 +2,7 @@
 // itself, the settings and the sounds.
 
 #include "AddOn.hpp"
+#include "Car.hpp"
 #include "Parts.hpp"
 #include "Settings.hpp"
 #include "Sounds.hpp"
@@ -13,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 
 using namespace triggers;
 
@@ -251,7 +253,7 @@ void settings()
     complaints.clear();
     const std::string text = contentOf(FIRST_SETTINGS);
     const Settings first = settingsFrom({text}, complain);
-    check(complaints.empty() && first.triggers.size() == 8 && first.dots && first.volume > 0 && first.pointer.hideAfter == 3, "the settings as they are at first are all understood");
+    check(complaints.empty() && first.triggers.size() == 8 && first.dots && first.volume > 0 && first.staysAwake == 60 && first.pointer.hideAfter == 3, "the settings as they are at first are all understood");
     bool complete = true;
     for (const Trigger& trigger : first.triggers) {
         const Opening how = usualOpening(trigger.part.value_or(PartName{}));
@@ -312,6 +314,75 @@ void files(const std::filesystem::path& folder)
     check(!fileOfAddOn(1, "BlurTriggers.ini"), "without BlurAddOns there are no add-ons");
 }
 
+/// A car as it would be in the game's memory. It has only one door, which others may hang on something.
+struct FakeCar {
+    blur::Element door{{{}, {-0.9f, 0.4f, 0}}, {-0.1f, -0.5f, -0.6f}, {0.1f, 0.4f, 0.8f}};
+    std::unique_ptr<blur::DrawnCar> drawn = std::make_unique<blur::DrawnCar>();
+    blur::Vehicle vehicle{};
+
+    explicit FakeCar(std::uint32_t number)
+    {
+        part().element = &door;
+        part().seat = door.seat;
+        part().shown = {{}, door.seat.place};
+        vehicle.drawn = drawn.get();
+        vehicle.number = number;
+    }
+    blur::Part& part() const { return drawn->parts[kDoor].places[5]; }
+};
+
+/// Every car knows for itself what of it is open, whatever happens to its triggers.
+void cars(const std::filesystem::path& folder)
+{
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const Files files(folder / "BlurTriggers.asi", {});
+    files.createSettings("[Trigger Door]\nPart=Door Left\nText=Open | Close\nFunction=open\n");
+    Sounds silent;
+    const Frame camera;
+    const auto wait = [&](Car& car, float seconds) {
+        for (float at = 0; at < seconds; at += 0.02f)
+            car.moveParts(0.02f, camera, silent);
+    };
+    const FakeCar first(1), second(2);
+    Car one(10, first.vehicle, nullptr, files), two(11, second.vehicle, nullptr, files);
+    one.readSettings(silent);
+    two.readSettings(silent);
+    check(one.is(&first.vehicle) && !one.is(&second.vehicle) && !one.is(nullptr) && one.triggers().size() == 1, "a car is the one the game has behind its number");
+
+    const auto click = [&](Car& car) { car.use(*car.triggers()[0].on, false, 1, camera, silent); };
+    const Frame shut = first.part().seat;
+    click(one);
+    wait(one, 3);
+    const Frame open = first.part().seat;
+    check(one.isOpen(one.triggers()[0]) && one.hasOpenParts() && !(open == shut) && !two.isOpen(two.triggers()[0]) && second.part().seat == shut, "a click opens the door of one car, and not that of the other");
+    one.readSettings(silent);
+    check(one.isOpen(one.triggers()[0]) && first.part().seat == open, "it stays open when the triggers are new");
+    wait(one, 60);
+    check(first.part().seat == open, "... and however long nobody comes");
+    click(one);
+    wait(one, 3);
+    check(!one.isOpen(one.triggers()[0]) && !one.hasOpenParts() && first.part().seat == shut, "the next click shuts it, and it is where it was");
+    click(one);
+    wait(one, 3);
+    check(first.part().seat == open, "... and it never opens farther than before");
+    first.part().seat = shut;
+    wait(one, 0.1f);
+    check(!one.isOpen(one.triggers()[0]) && first.part().seat == shut, "when the game puts the door back, it is shut");
+
+    Picture picture;
+    picture.camera.place = {-4, 0.5f, 0};
+    std::vector<Handle> handles;
+    two.addHandles(picture, true, handles);
+    two.addHandles(picture, false, handles);
+    check(handles.size() == 2 && handles[0].isInSight && !handles[1].isInSight, "nobody can use the triggers of a car that sleeps");
+    first.part().isLoose = true;
+    click(one);
+    const std::vector<Car::Order> orders = one.takeOrders();
+    check(orders.size() == 1 && orders[0].car == first.drawn.get() && orders[0].degrees == 0 && one.takeOrders().empty(), "a door that a crash has loosened is fastened by the game itself");
+    std::filesystem::remove_all(folder);
+}
+
 void sounds()
 {
     int good = 0, all = 0;
@@ -347,6 +418,7 @@ int main()
     pointer();
     settings();
     files(std::filesystem::current_path() / "triggers_test files");
+    cars(std::filesystem::current_path() / "triggers_test cars");
     sounds();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
     return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -1,6 +1,7 @@
 # Everything but the plugin's start, so that the tests can use it too.
 add_library(blur_triggers STATIC
     AddOn.cpp
+    Car.cpp
     Drawings.cpp
     Game.cpp
     GameCheck.cpp

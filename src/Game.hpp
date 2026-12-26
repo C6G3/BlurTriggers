@@ -1,7 +1,8 @@
 #pragma once
-// Connects the triggers with the running game: finds the parts of the player's car in its memory, listens to the mouse, moves
-// the parts, and says what is to be seen and heard.
+// Connects the triggers with the running game: finds the cars whose triggers the player can use, listens to the mouse, and says what is to be
+// seen and heard.
 
+#include "Car.hpp"
 #include "Input.hpp"
 #include "Painter.hpp"
 #include "Settings.hpp"
@@ -12,8 +13,7 @@
 
 #include <chrono>
 #include <cstdint>
-#include <functional>
-#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -37,8 +37,8 @@ public:
         m_input.hear(message, wParam, lParam);
     }
 
-    // For scripts, which can do with a part of the player's car what the plugin does. From any thread; it happens in the next
-    // picture. All of them say whether the car has the part.
+    // For scripts, which can do with a part of a car what the plugin does: the car whose trigger has run the last one, or the one the player
+    // sits in. From any thread; it happens in the next picture. All of them say whether the car has the part.
 
     /// Moves it. `amount`: 0 is shut, 1 as far as the action goes. Without an action it stays on the way it went last.
     bool move(PartName part, const Opening& how, float amount);
@@ -47,86 +47,54 @@ public:
     /// Plays a sound from where the part is.
     bool play(const std::string& sound, PartName part, float volume);
     /// How far a part is open, and where it is going: 0 to 1.
-    struct Position {
-        float amount = 0, aim = 0;
-    };
-    std::optional<Position> positionOf(PartName part) const;
+    std::optional<Car::Position> positionOf(PartName part) const;
 
 private:
-    /// A part of the car that can be moved.
-    struct Moved {
-        blur::Part* part = nullptr;
-        PartName name;
-        Line hinge; ///< in the car
+    /// A car whose triggers the player can use, or could once in this race. What is open there stays in its mind.
+    struct Met {
+        std::unique_ptr<Car> car;
+        float staysAwake = 0; ///< for so many seconds, when it is no longer his
+        bool isAwake = false;
+    };
+    /// A trigger of one of them, or none.
+    struct Spot {
+        Car* car = nullptr;
+        int trigger = -1;
+
+        Car::Active& operator*() const { return car->triggers()[trigger]; }
+        Car::Active* operator->() const { return &**this; }
+        explicit operator bool() const { return car != nullptr; }
+        friend bool operator==(const Spot&, const Spot&) = default;
     };
 
-    /// A trigger that this car has.
-    struct Active {
-        const Trigger* trigger = nullptr;
-        std::optional<Moved> on; ///< the part it sits on, if there is one
-        Vec3 point;              ///< in the car, while everything is shut
-        Vec3 pointInside;        ///< the same for someone who sits in there
-        bool isOn = false;       ///< for one that opens nothing: used an odd number of times
-        float shown = 0, pressed = 0, dot = 0;
-        bool toTheLeft = false;
-
-        /// A script can do anything, but on a door it most likely opens that door.
-        bool opensPart() const { return on && !isInTheCabin(on->name); }
-    };
-
-    /// A part on its way, or open.
-    struct Going {
-        Way way; ///< in the car
-        Motion motion;
-        float seconds = 1;
-        PartSounds sounds;
-        bool isAjar = false; ///< open so far that one will hear it fall shut
-        Frame shut, last;    ///< where it sat before, and where the plugin put it last. In what it hangs on
-    };
-
-    void meetCar();
-    void forgetCar();
-    Moved movedPart(blur::Part& part) const;
-    Vec3 placeOf(const Active& active, bool isInside) const;
-    Position positionOf(const blur::Part& part) const;
-    bool isOpen(const Active& active) const { return active.opensPart() ? positionOf(*active.on->part).aim > 0.5f : active.isOn; }
-    std::vector<Handle> handlesIn(const Picture& picture) const;
-    int findAt(const std::vector<Handle>& handles, const Picture& picture);
-    void use(Active& active, Event event, float notches);
-    void use(const Moved& moved, bool isWheel, float notches);
-    void move(const Moved& moved, const Opening& how, float amount);
-    void moveParts(float seconds);
+    void forgetRace();
+    void meetCars(std::uint32_t followed, float seconds);
+    Met& meet(std::uint32_t handle, const blur::Vehicle& vehicle);
+    void readSettings();
+    void forgetTriggersOf(const Car& car);
+    Spot findAt(const std::vector<Handle>& handles, const std::vector<Spot>& spots, const Picture& picture);
+    void listen(const Input::News& news, const Picture& picture);
+    void use(Spot spot, Event event, float notches);
+    Car& carOfScripts() { return m_asked != nullptr ? *m_asked : *m_current; }
     void answerScripts();
     void tellScripts();
-    void prepareSound(const std::string& sound);
-    void play(const std::string& sound, const Vec3& place, float volume = 1);
-    void paint(const Picture& picture, const std::vector<Handle>& handles, bool isPlaying, float seconds);
-    void trace(const Picture& picture, const std::vector<Handle>& handles);
+    void paint(const Picture& picture, const std::vector<Handle>& handles, const std::vector<Spot>& spots, bool isPlaying, float seconds);
+    void trace(const Picture& picture, const std::vector<Handle>& handles, const std::vector<Spot>& spots);
 
     Files m_files;
-    Settings m_settings;
     Input m_input;
     Pointer m_pointer;
     Painter m_painter;
     Sounds m_sounds;
     Frame m_camera; ///< in the world. One hears from there, too
 
-    std::uint32_t m_vehicle = 0;               ///< the number behind which the player's car is
-    blur::DrawnCar* m_car = nullptr;           ///< ... and what is drawn of it
-    std::uint32_t m_number = 0;                ///< which car it is
-    const blur::CarRecord* m_record = nullptr; ///< ... and what the game knows about it
-    Box m_cabin;
-    std::vector<Active> m_active;
-    int m_at = -1;   ///< the one the pointer is at, or -1
-    int m_used = -1; ///< the one that was used last. It stays while the mouse does, wherever the part goes
+    std::vector<Met> m_cars;
+    Car* m_current = nullptr; ///< the one he sits in, or was in last
+    Car* m_asked = nullptr;   ///< the one whose trigger has run a script since then
+    Spot m_at;                ///< where the pointer is
+    Spot m_used;              ///< the one that was used last. It stays while the mouse does, wherever the part goes
     Picture::Pixel m_usedAt;
-    std::map<blur::Part*, Going, std::less<>> m_going;
 
-    /// What the game's physics shall do with a part. It happens where the game does such things itself: onReadyCar().
-    struct Order {
-        blur::Part* part;
-        float degrees; ///< it may swing so far. 0: it is fastened
-    };
     /// What a script wants.
     struct Request {
         enum class Kind { Move, Click, Wheel, Play } kind;
@@ -138,14 +106,13 @@ private:
     bool ask(Request request);
     struct Known {
         PartName name;
-        const blur::Part* part;
-        Position position;
+        Car::Position position;
         bool isThere;
     };
     mutable std::mutex m_mutex; ///< for these
-    std::vector<Order> m_orders;
+    std::vector<Car::Order> m_orders;
     std::vector<Request> m_requests;
-    std::vector<Known> m_known; ///< the parts of the car
+    std::vector<Known> m_known; ///< the parts of the car that scripts mean
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point m_lastPicture{};

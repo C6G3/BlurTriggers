@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 
 namespace blur {
 
@@ -121,6 +122,37 @@ static_assert(offsetof(CarRecord, name) == 0x10 && offsetof(CarRecord, hinges) =
 inline const Vehicle* vehicleOf(std::uint32_t handle)
 {
     return reinterpret_cast<const Vehicle*(__cdecl*)(const std::uint32_t*)>(address::kVehicle)(&handle);
+}
+
+/// The cars of a race.
+struct Race {
+    struct Entry {
+        std::uint32_t vehicle; ///< the number behind which it is
+        std::byte unknown04[12];
+    };
+    struct Seat {
+        std::int8_t car, controller;
+    };
+
+    std::byte unknown000[0x64];
+    Entry cars[19];  // 064  there can be one more
+    std::byte unknown194[0xC];
+    int count;       // 1A0
+    std::byte unknown1A4[0x148];
+    Seat players[4]; // 2EC  which car each player on this PC has
+    int playerCount; // 2F4
+};
+static_assert(offsetof(Race, count) == 0x1A0 && offsetof(Race, players) == 0x2EC && offsetof(Race, playerCount) == 0x2F4);
+
+/// The number behind which the first player's own car is, whichever one he sits in. 0: there is none.
+inline std::uint32_t ownVehicle()
+{
+    const std::byte* at = *reinterpret_cast<const std::byte* const*>(address::kClock);
+    for (const std::uintptr_t offset : {0xC90, 0x30, 0xA10}) // the scene, the world in it, and the race there
+        at = at != nullptr ? *reinterpret_cast<const std::byte* const*>(at + offset) : nullptr;
+    const auto* race = reinterpret_cast<const Race*>(at);
+    const int car = race != nullptr && race->playerCount > 0 ? race->players[0].car : -1;
+    return car >= 0 && car < race->count && car < static_cast<int>(std::size(race->cars)) ? race->cars[car].vehicle : 0;
 }
 
 inline const CarRecord* recordOf(std::uint32_t number)

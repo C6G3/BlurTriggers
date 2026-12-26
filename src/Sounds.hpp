@@ -48,7 +48,8 @@ public:
     bool has(const std::string& name) const { return m_buffers.contains(name); }
     /// `file` is what is in the .wav file. When it is empty or can't be played, this name stays silent.
     void add(const std::string& name, std::string_view file);
-    void forget();
+    /// All whose names begin like this.
+    void forget(std::string_view beginning);
 
     void play(const std::string& name, Heard heard);
 

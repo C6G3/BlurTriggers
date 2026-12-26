@@ -12,6 +12,9 @@ inline constexpr std::uintptr_t kShowCameras = 0x00409710;
 /// The car behind the number that a camera keeps (pointer to the number, cdecl), or null.
 inline constexpr std::uintptr_t kVehicle = 0x00410080;
 
+/// Here stands the address of the object that has the race in it, see ownVehicle().
+inline constexpr std::uintptr_t kClock = 0x011AA04C;
+
 /// The list of all cars, and a function that finds one by its number (list in ECX), or null.
 inline constexpr std::uintptr_t kCarList = 0x01222130;
 inline constexpr std::uintptr_t kFindCar = 0x004809E0;
