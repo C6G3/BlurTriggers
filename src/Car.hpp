@@ -69,10 +69,18 @@ public:
     Position positionOf(const blur::Part& part) const;
     bool isDrawn(const blur::Part& part) const;
 
+    /// What has happened to a part, so that it can happen on other PCs as well: with the way it goes, and how far.
+    struct Done {
+        PartName part;
+        Opening how;
+        float amount;
+    };
     /// What such a part does by itself: a click opens it, or shuts it again, and the wheel does it bit by bit.
-    void use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds);
-    /// `amount`: 0 is shut, 1 as far as the action goes. Without an action it stays on the way it went last.
-    void move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds);
+    std::optional<Done> use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds);
+    /// `amount`: 0 is shut, 1 as far as the action goes. Without an action it stays on the way it went last. Nothing: nothing has moved.
+    std::optional<Done> move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds);
+    /// The same after another player has done it on his PC. He may have sounds that aren't here: then one hears the usual ones.
+    void moveLike(const Done& done, const Frame& camera, Sounds& sounds);
     /// Plays a sound from where a part is.
     void play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, Sounds& sounds) const;
 
@@ -91,7 +99,8 @@ public:
 private:
     /// A part on its way, or open.
     struct Going {
-        Way way; ///< in the car
+        Action action;
+        Way way; ///< ... and what that is in the car
         Motion motion;
         float seconds = 1;
         PartSounds sounds;

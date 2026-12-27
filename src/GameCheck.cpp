@@ -36,14 +36,20 @@ bool readable(std::uintptr_t address)
 }
 
 /// Another plugin, such as BlurScriptHook, may have stepped into the same function before. Then it begins with a jump
-/// of 5 bytes, and what comes after that is still the game's own.
+/// of 5 bytes, and what comes after that is still the game's own. Or the function was moved: then it is where the jump leads.
 bool matches(std::uintptr_t address, const Code& code)
 {
     constexpr unsigned char kJump = 0xE9;
     constexpr std::size_t kJumpSize = 5;
     const auto* found = reinterpret_cast<const unsigned char*>(address);
-    const std::size_t from = found[0] == kJump && code[0] != kJump ? kJumpSize : 0;
-    return std::memcmp(found + from, code.data() + from, code.size() - from) == 0;
+    const bool jumps = found[0] == kJump && code[0] != kJump;
+    const std::size_t from = jumps ? kJumpSize : 0;
+    if (std::memcmp(found + from, code.data() + from, code.size() - from) == 0)
+        return true;
+    std::int32_t offset = 0;
+    std::memcpy(&offset, found + 1, sizeof(offset));
+    const std::uintptr_t moved = address + kJumpSize + static_cast<std::uintptr_t>(offset);
+    return jumps && readable(moved) && std::memcmp(reinterpret_cast<const void*>(moved), code.data(), code.size()) == 0;
 }
 
 bool matches(const Expected& expected)

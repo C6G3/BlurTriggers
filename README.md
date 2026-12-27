@@ -22,6 +22,9 @@ alone, the pointer is gone.
 them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
 lasts.
 
+**With other players**, over your local network or online, everybody who has this plugin, 0.3 or newer, sees and hears what the others open:
+on their own cars, and on yours when they ride along with you.
+
 With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
 held, and sit in it: the doors open from inside, too. With its version 0.3 or newer you can also get out, walk around your car, and get
 into others.
@@ -47,8 +50,8 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 ## Settings
 
 Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line is explained in there: how large and how fast the
-pointer is and how long it stays, the dots, how loud everything is, how long other cars stay ready after you have left them, and for
-every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
+pointer is and how long it stays, the dots, how loud everything is, how long other cars stay ready after you have left them, whether
+other players see what you open, and for every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
 
 **Other sounds:** make a folder `[game folder]\scripts\BlurTriggers`, and put a `.wav` file into it that has the name of the one it
 shall replace, for example `door open.wav`. The names are in the settings.
@@ -61,8 +64,11 @@ count for this car only, and what it doesn't say is as in every other car.
 
 ## Good to know
 
-- When you play with others in a local network, only you see your doors open. Nobody else needs the plugin for that race, and
-  BlurScriptHook has to be on your PC only, if one of your triggers runs a script.
+- Nobody else needs the plugin for a race with you. Players who don't have it see all doors shut.
+- What a trigger does with a script happens on your own PC, except for the doors that the script opens. In a race online BlurScriptHook
+  doesn't run scripts; the doors work there as well.
+- All of this is tried with two players on a local network. If you play with more, or online, please
+  [say how it went](https://github.com/C6G3/BlurTriggers/issues).
 - The game itself leaves out the side window next to the driver of your car, so there is nothing to click there.
 - In some cars a lid turns around a point a little beside its edge. That is where the game has its hinge; it never opens that wide
   by itself.

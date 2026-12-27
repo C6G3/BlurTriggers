@@ -4,9 +4,11 @@
 #include "Math.hpp"
 #include "game/Addresses.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <span>
 
 namespace blur {
 
@@ -144,15 +146,29 @@ struct Race {
 };
 static_assert(offsetof(Race, count) == 0x1A0 && offsetof(Race, players) == 0x2EC && offsetof(Race, playerCount) == 0x2F4);
 
-/// The number behind which the first player's own car is, whichever one he sits in. 0: there is none.
-inline std::uint32_t ownVehicle()
+/// The race that is going on, or null.
+inline const Race* race()
 {
     const std::byte* at = *reinterpret_cast<const std::byte* const*>(address::kClock);
     for (const std::uintptr_t offset : {0xC90, 0x30, 0xA10}) // the scene, the world in it, and the race there
         at = at != nullptr ? *reinterpret_cast<const std::byte* const*>(at + offset) : nullptr;
-    const auto* race = reinterpret_cast<const Race*>(at);
-    const int car = race != nullptr && race->playerCount > 0 ? race->players[0].car : -1;
-    return car >= 0 && car < race->count && car < static_cast<int>(std::size(race->cars)) ? race->cars[car].vehicle : 0;
+    return reinterpret_cast<const Race*>(at);
+}
+
+/// Its cars, in the same order as in the grid (Network.hpp).
+inline std::span<const Race::Entry> carsOf(const Race* race)
+{
+    const int count = race != nullptr ? std::clamp(race->count, 0, static_cast<int>(std::size(race->cars))) : 0;
+    return count > 0 ? std::span<const Race::Entry>(race->cars).first(static_cast<std::size_t>(count)) : std::span<const Race::Entry>();
+}
+
+/// The number behind which the first player's own car is, whichever one he sits in. 0: there is none.
+inline std::uint32_t ownVehicle()
+{
+    const Race* now = race();
+    const std::span<const Race::Entry> cars = carsOf(now);
+    const int car = now != nullptr && now->playerCount > 0 ? now->players[0].car : -1;
+    return car >= 0 && car < static_cast<int>(cars.size()) ? cars[static_cast<std::size_t>(car)].vehicle : 0;
 }
 
 inline const CarRecord* recordOf(std::uint32_t number)

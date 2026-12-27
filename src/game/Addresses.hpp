@@ -30,6 +30,24 @@ inline constexpr std::uintptr_t kFasten = 0x007115D0;
 /// What Windows tells the game's window (window in ECX, handle, message, two numbers).
 inline constexpr std::uintptr_t kWindowMessage = 0x0084AE70;
 
+/// The rules of a race, with its grid; and the network: whether it runs, and where the objects of it are: all of it, its session, and its half
+/// for races.
+inline constexpr std::uintptr_t kRules = 0x0111EDBC;
+inline constexpr std::uintptr_t kNetRunning = 0x011B4528;
+inline constexpr std::uintptr_t kNetwork = 0x011B452C;
+inline constexpr std::uintptr_t kNetSession = 0x011B4530;
+inline constexpr std::uintptr_t kNetRace = 0x011B4550;
+
+/// Once per picture, between receiving and sending (the network's half for races in ECX, seconds).
+inline constexpr std::uintptr_t kNetStep = 0x00B3EAF0;
+
+/// Sends a message once to a player (player in ECX, message, for the party or for the race, network). It says whether he is connected.
+inline constexpr std::uintptr_t kSendOnce = 0x00B42320;
+
+/// Such a message has come from another PC (the network's half for races in ECX, message, its kind, from where, the sender's number, another
+/// thing). It says whether anybody knew what to do with it. The game's kinds are below 0x22, and with others it does nothing.
+inline constexpr std::uintptr_t kHearOnce = 0x00B33E00;
+
 /// Here stands the address of the object that shows the pictures, null until the game has started. It keeps the game's
 /// IDirect3DDevice9.
 inline constexpr std::uintptr_t kDisplay = 0x01143798;

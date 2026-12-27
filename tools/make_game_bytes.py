@@ -7,7 +7,8 @@ version of Blur.exe it stays off instead of crashing the game.
 
 The first is the Blur.exe of the patch to version 1.2. There is a second one of the same version (28,898,304 bytes) in
 which 1,229 functions were moved to the end of the file, with a jump in their old places. Nothing else is different, so
-the plugin works with both.
+the plugin works with both. Without the second one, the jumps that are known already stay as they are; a new function
+then has to be one that wasn't moved.
 """
 
 import re
@@ -41,8 +42,16 @@ class Exe:
         raise ValueError(f"{address:#x} is not in the file")
 
 
+def known_jumps(target):
+    """What the file says so far: {address: the jump that stands there in the other exe}."""
+    rows = re.findall(r"\{0x(\w{8}), \"[^\"]*\", \{[^}]*\}, \{([^}]*)\}\}", target.read_text(encoding="utf-8") if target.exists() else "")
+    return {int(address, 16): bytes(int(value, 16) for value in values.split(",")) for address, values in rows}
+
+
 def main():
-    exe, moved = Exe(sys.argv[1]), Exe(sys.argv[2])
+    exe, moved = Exe(sys.argv[1]), Exe(sys.argv[2]) if len(sys.argv) > 2 else None
+    target = PROJECT / "src/generated/GameBytes.inc"
+    known = known_jumps(target)
     wanted = []
     places = (PROJECT / "src/game/Addresses.hpp").read_text(encoding="utf-8")
     for name, address in re.findall(r"constexpr std::uintptr_t k(\w+) = 0x(00[0-9A-F]{6});", places):
@@ -51,17 +60,17 @@ def main():
     lines = ["// Made by tools/make_game_bytes.py from Blur.exe: the first bytes of every function the plugin uses, and the",
              "// jump that stands in its place in the other Blur.exe of the same version, where it was moved."]
     for address, label in wanted:
-        own, other = exe.read(address, 8), moved.read(address, 8)
+        own = exe.read(address, 8)
+        other = moved.read(address, 8) if moved else known.get(address, own)
         values = [", ".join(f"0x{b:02X}" for b in code) for code in (own, other)]
         jump = f", {{{values[1]}}}" if other != own else ""
         lines.append(f'    {{0x{address:08X}, "{label}", {{{values[0]}}}{jump}}},')
-    target = PROJECT / "src/generated/GameBytes.inc"
     target.parent.mkdir(exist_ok=True)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"{len(wanted)} functions -> {target}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     main()

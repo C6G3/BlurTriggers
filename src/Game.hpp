@@ -7,9 +7,11 @@
 #include "Painter.hpp"
 #include "Settings.hpp"
 #include "Sounds.hpp"
+#include "Together.hpp"
 #include "Triggers.hpp"
 #include "game/Cameras.hpp"
 #include "game/Cars.hpp"
+#include "game/Network.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -36,6 +38,11 @@ public:
         m_sounds.setWindow(window);
         m_input.hear(message, wParam, lParam);
     }
+
+    /// The network's turn in this picture, in a race with others.
+    void onNetwork(float seconds);
+    /// A message has come from another player. True: it was for the plugin.
+    bool onMessage(const blur::NetMessage& message, std::uint8_t kind, std::uint8_t sender);
 
     // For scripts, which can do with a part of a car what the plugin does: the car whose trigger has run the last one, or the one the player
     // sits in. From any thread; it happens in the next picture. All of them say whether the car has the part.
@@ -76,6 +83,8 @@ private:
     void listen(const Input::News& news, const Picture& picture);
     void use(Spot spot, Event event, float notches);
     Car& carOfScripts() { return m_asked != nullptr ? *m_asked : *m_current; }
+    void tellOthers(const Car& car, const std::optional<Car::Done>& done);
+    void hearOthers();
     void answerScripts();
     void tellScripts();
     void paint(const Picture& picture, const std::vector<Handle>& handles, const std::vector<Spot>& spots, bool isPlaying, float seconds);
@@ -87,6 +96,10 @@ private:
     Painter m_painter;
     Sounds m_sounds;
     Frame m_camera; ///< in the world. One hears from there, too
+
+    std::uint32_t m_own = 0; ///< the player's own car in this race
+    Together m_together;
+    std::vector<Moving> m_heard; ///< what other players have moved since the last picture
 
     std::vector<Met> m_cars;
     Car* m_current = nullptr; ///< the one he sits in, or was in last

@@ -26,6 +26,8 @@ triggers::Game* g_game = nullptr; ///< never deleted: the game calls into it unt
 void(__fastcall* g_showCameras)(blur::Cameras*, void*, float) = nullptr;
 void(__fastcall* g_readyCar)(blur::DrawnCar*, void*) = nullptr;
 LRESULT(__fastcall* g_windowMessage)(void*, void*, HWND, UINT, WPARAM, LPARAM) = nullptr;
+void(__fastcall* g_netStep)(blur::NetRace*, void*, float) = nullptr;
+bool(__fastcall* g_hearOnce)(blur::NetRace*, void*, const blur::NetMessage*, std::uint32_t, const void*, std::uint32_t, void*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on without it.
 template <class Callable>
@@ -48,6 +50,19 @@ void __fastcall onReadyCar(blur::DrawnCar* car, void* unused)
 {
     carefully("A part of the car", [&] { g_game->onReadyCar(car); });
     g_readyCar(car, unused);
+}
+
+void __fastcall onNetStep(blur::NetRace* race, void* unused, float seconds)
+{
+    g_netStep(race, unused, seconds);
+    carefully("The network", [&] { g_game->onNetwork(seconds); });
+}
+
+bool __fastcall onHearOnce(blur::NetRace* race, void* unused, const blur::NetMessage* message, std::uint32_t kind, const void* from, std::uint32_t sender, void* more)
+{
+    bool isOurs = false;
+    carefully("A message of another player", [&] { isOurs = g_game->onMessage(*message, static_cast<std::uint8_t>(kind), static_cast<std::uint8_t>(sender)); });
+    return isOurs || g_hearOnce(race, unused, message, kind, from, sender, more);
 }
 
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -91,6 +106,8 @@ void start()
     g_game = new triggers::Game(files);
     if (MH_Initialize() == MH_OK && triggers::hook(blur::address::kWindowMessage, &onWindowMessage, g_windowMessage)
         && triggers::hook(blur::address::kReadyCar, &onReadyCar, g_readyCar)
+        && triggers::hook(blur::address::kNetStep, &onNetStep, g_netStep)
+        && triggers::hook(blur::address::kHearOnce, &onHearOnce, g_hearOnce)
         && triggers::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         triggers::info("ready");
         return;

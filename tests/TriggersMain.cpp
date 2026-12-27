@@ -6,6 +6,7 @@
 #include "Parts.hpp"
 #include "Settings.hpp"
 #include "Sounds.hpp"
+#include "Together.hpp"
 #include "Triggers.hpp"
 
 #include <algorithm>
@@ -383,6 +384,65 @@ void cars(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
 }
 
+/// Two players who tell each other what they open.
+void together()
+{
+    using Message = std::vector<std::byte>;
+    Together anna, ben;
+    std::vector<Message> sent;
+    const auto say = [&](Together& who, float seconds) {
+        sent.clear();
+        for (float t = 0; t < seconds; t += 0.01f)
+            who.step(0.01f, [&](std::span<const std::byte> message) { sent.emplace_back(message.begin(), message.end()); });
+    };
+    const Moving door{7, named("Door Left"), usualOpening(named("Door Left")), 1};
+    anna.tell(1, door);
+    say(anna, 10);
+    check(sent.size() == 6, "what somebody opens is said a few times, and then no more");
+    const Message first = sent.front();
+    const std::optional<Moving> heard = ben.hear(1, first);
+    check(heard && heard->car == 7 && heard->part == door.part && heard->amount == 1 && heard->how.action.kind == Action::Kind::Open && heard->how.action.degrees == 65
+              && heard->how.seconds == door.how.seconds && heard->how.sounds.open == "door open.wav" && heard->how.sounds.move.empty(),
+          "the other one hears all of it");
+    check(!ben.hear(1, sent.back()), "... but only once");
+
+    Moving shut = door;
+    shut.amount = 0;
+    ben.tell(2, shut);
+    say(ben, 0.02f);
+    check(sent.size() == 1 && anna.hear(2, sent.front()).value_or(door).amount == 0 && !anna.hear(1, first), "who shuts it later is right, also when an old message comes late");
+    anna.tell(1, door);
+    ben.tell(2, shut);
+    say(anna, 0.02f);
+    const bool isLate = !ben.hear(1, sent.front());
+    say(ben, 0.1f);
+    check(isLate && anna.hear(2, sent.front()).has_value(), "at the same moment the higher number counts, on both sides");
+    say(anna, 10);
+    check(sent.empty(), "... and the other one is silent then");
+
+    for (int i = 0; i < 100; ++i) { // the wheel of the mouse
+        anna.tell(1, door);
+        anna.step(0.01f, [&](std::span<const std::byte> message) { sent.emplace_back(message.begin(), message.end()); });
+    }
+    check(sent.size() > 10 && sent.size() <= 25, "many movements in a second don't make as many messages");
+
+    const auto isRefused = [&](std::size_t at, int value) {
+        Message changed = first;
+        changed[at] = static_cast<std::byte>(value);
+        return !Together().hear(1, changed);
+    };
+    check(isRefused(0, 'X') && isRefused(3, 9), "what isn't from this plugin, or from another version, isn't understood");
+    check(isRefused(7, 200) && isRefused(8, 16) && isRefused(9, 4), "nor a part that no car has");
+    check(isRefused(13, 0x7F) && isRefused(17, 0x7F), "nor numbers that can't be");
+    check(isRefused(34, 255) && isRefused(36, '\\') && isRefused(36, ':'), "nor a sound that is a way to another folder");
+    bool isSafe = true;
+    for (std::size_t size = 0; size < first.size(); ++size)
+        isSafe = isSafe && !Together().hear(1, std::span(first).first(size));
+    check(isSafe, "nor half a message");
+    ben.forget();
+    check(ben.hear(1, first).has_value(), "the next race begins anew");
+}
+
 void sounds()
 {
     int good = 0, all = 0;
@@ -419,6 +479,7 @@ int main()
     settings();
     files(std::filesystem::current_path() / "triggers_test files");
     cars(std::filesystem::current_path() / "triggers_test cars");
+    together();
     sounds();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
     return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

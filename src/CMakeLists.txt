@@ -14,6 +14,7 @@ add_library(blur_triggers STATIC
     Scripts.cpp
     Settings.cpp
     Sounds.cpp
+    Together.cpp
     Triggers.cpp)
 target_link_libraries(blur_triggers PUBLIC project_options minhook user32 gdi32 dsound)
 

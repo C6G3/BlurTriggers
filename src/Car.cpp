@@ -191,50 +191,70 @@ Car::Position Car::positionOf(const blur::Part& part) const
     return going != m_going.end() ? Position{going->second.motion.amount(), going->second.motion.aim()} : Position{};
 }
 
-void Car::use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds)
+std::optional<Car::Done> Car::use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds)
 {
     if (isInTheCabin(moved.name)) // a steering wheel doesn't open
-        return;
+        return std::nullopt;
     Opening how = usualOpening(moved.name);
     if (m_going.contains(moved.part)) // it is on some way already, perhaps on that of a script
         how.action = {};
     const float aim = positionOf(*moved.part).aim;
     if (!isWheel)
-        move(moved, how, aim > 0.5f ? 0.0f : 1.0f, camera, sounds);
-    else // what has come loose is fastened first
-        move(moved, how, moved.part->isLoose ? 0 : aim + notches * kStep, camera, sounds);
+        return move(moved, how, aim > 0.5f ? 0.0f : 1.0f, camera, sounds);
+    // What has come loose is fastened first.
+    return move(moved, how, moved.part->isLoose ? 0 : aim + notches * kStep, camera, sounds);
 }
 
-void Car::move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds)
+std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds)
 {
     blur::Part& part = *moved.part;
     const bool opens = amount > 0.5f;
     if (part.isGone)
-        return;
+        return std::nullopt;
     for (const std::string& sound : {how.sounds.open, how.sounds.close, how.sounds.move})
         prepare(sound, sounds);
     // After a crash the game's physics have it, or because a script has let it go. Shutting it fastens it.
     if (part.isLoose || how.action.kind == Action::Kind::Loosen) {
         if (opens == part.isLoose)
-            return;
+            return std::nullopt;
         if (opens && part.hingeCount == 0)
             warning("the game has no hinge for {} in this car, so it can't be let go", nameOf(moved.name));
         play(opens ? how.sounds.open : how.sounds.close, part, 1, camera, sounds);
         m_orders.push_back({m_drawn, &part, opens ? how.action.degrees : 0});
-        return;
+        return Done{moved.name, how, opens ? 1.0f : 0.0f};
     }
 
     auto [place, isNew] = m_going.try_emplace(&part);
     Going& going = place->second;
     if (isNew)
         going.shut = going.last = part.seat;
-    if (how.action.kind != Action::Kind::None)
+    if (how.action.kind != Action::Kind::None) {
+        going.action = how.action;
         going.way = {moved.hinge, how.action.kind == Action::Kind::Open ? how.action.degrees : 0, how.action.slide};
+    }
     going.seconds = how.seconds;
     going.sounds = how.sounds;
     if (going.way.slide != Vec3{} && how.sounds.move.empty()) // that is a motor, which one hears all the way
         going.sounds = {"", "", amount > 0 ? how.sounds.open : how.sounds.close};
     going.motion.moveTo(amount);
+    return Done{moved.name, {going.action, how.seconds, how.sounds}, going.motion.aim()};
+}
+
+void Car::moveLike(const Done& done, const Frame& camera, Sounds& sounds)
+{
+    const std::optional<Moved> moved = partOf(done.part);
+    if (!moved)
+        return;
+    Opening how = done.how;
+    const Opening usual = usualOpening(moved->name, how.action.kind != Action::Kind::None ? std::optional(how.action) : std::nullopt);
+    const auto instead = [this](std::string& sound, const std::string& ours) {
+        if (!sound.empty() && !m_files.sound(sound))
+            sound = ours;
+    };
+    instead(how.sounds.open, usual.sounds.open);
+    instead(how.sounds.close, usual.sounds.close);
+    instead(how.sounds.move, usual.sounds.move);
+    move(*moved, how, done.amount, camera, sounds);
 }
 
 /// An add-on car can have a sound of the same name as another one.

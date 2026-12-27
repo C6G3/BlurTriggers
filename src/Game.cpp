@@ -64,6 +64,7 @@ void Game::onCameras(const blur::Cameras& cameras, float seconds)
     if (m_at)
         listen(news, picture);
 
+    hearOthers();
     answerScripts();
     for (const Met& met : m_cars)
         met.car->moveParts(seconds, m_camera, m_sounds);
@@ -79,6 +80,8 @@ void Game::forgetRace()
     m_cars.clear();
     m_current = m_asked = nullptr;
     m_at = m_used = {};
+    m_together.forget();
+    m_heard.clear();
     m_sounds.forget("");
     const std::lock_guard lock(m_mutex);
     m_orders.clear();
@@ -101,6 +104,10 @@ void Game::meetCars(std::uint32_t followed, float seconds)
         return isGone;
     });
     const std::uint32_t own = blur::ownVehicle();
+    if (std::exchange(m_own, own) != own) { // another race: the PCs of all players count from the beginning
+        m_together.forget();
+        m_heard.clear();
+    }
     for (const std::uint32_t handle : {own, followed}) {
         const blur::Vehicle* vehicle = handle != 0 ? blur::vehicleOf(handle) : nullptr;
         if (vehicle == nullptr || vehicle->drawn == nullptr)
@@ -193,12 +200,56 @@ void Game::use(Spot spot, Event event, float notches)
     std::ranges::find(m_cars, &car, [](const Met& met) { return met.car.get(); })->staysAwake = car.settings().staysAwake;
     if (trigger.opensPart()) {
         if (spot->on)
-            car.use(*spot->on, event == Event::Wheel, notches, m_camera, m_sounds);
+            tellOthers(car, car.use(*spot->on, event == Event::Wheel, notches, m_camera, m_sounds));
         return;
     }
     m_asked = &car;
     if (!trigger.script.empty() && !runScript({car.number(), trigger.script, trigger.function, trigger.part ? nameOf(*trigger.part) : "", event, notches, trigger.name}))
         warning("\"{}\": {} can't run, that needs the plugin BlurScriptHook, 0.10 or newer", trigger.name, trigger.script);
+}
+
+/// The other players of a race see it, too, when they have the plugin.
+void Game::tellOthers(const Car& car, const std::optional<Car::Done>& done)
+{
+    const blur::NetSession* session = done && m_current->settings().together ? blur::netSession() : nullptr;
+    const std::uint8_t number = session != nullptr ? blur::numberOf(car.handle()) : std::uint8_t{0};
+    if (number != 0)
+        m_together.tell(blur::ownNumber(*session), {number, done->part, done->how, done->amount});
+}
+
+/// What they have moved. It can be a car nobody here has ever sat in: that one gets to know its parts now.
+void Game::hearOthers()
+{
+    for (const Moving& moving : std::exchange(m_heard, {})) {
+        const std::uint32_t handle = blur::vehicleWith(moving.car);
+        const blur::Vehicle* vehicle = handle != 0 ? blur::vehicleOf(handle) : nullptr;
+        if (vehicle != nullptr && vehicle->drawn != nullptr)
+            meet(handle, *vehicle).car->moveLike({moving.part, moving.how, moving.amount}, m_camera, m_sounds);
+    }
+}
+
+void Game::onNetwork(float seconds)
+{
+    const blur::NetSession* session = blur::netSession();
+    if (session == nullptr)
+        return;
+    m_together.step(seconds, [session](std::span<const std::byte> message) {
+        const std::uint8_t own = blur::ownNumber(*session);
+        blur::forEachPlayer(*session, [&](blur::NetPlayer& player) {
+            if (player.isElsewhere() && !player.isSecond)
+                blur::send(player, Together::kKind, own, message);
+        });
+    });
+}
+
+bool Game::onMessage(const blur::NetMessage& message, std::uint8_t kind, std::uint8_t sender)
+{
+    if (kind != Together::kKind)
+        return false;
+    const bool isInRace = m_current != nullptr && m_current->settings().together;
+    if (std::optional<Moving> moving = isInRace ? m_together.hear(sender, blur::contentOf(message)) : std::nullopt)
+        m_heard.push_back(*std::move(moving));
+    return true;
 }
 
 bool Game::ask(Request request)
@@ -238,9 +289,9 @@ void Game::answerScripts()
         if (!moved)
             continue;
         switch (request.kind) {
-        case Request::Kind::Move: car.move(*moved, request.how, request.amount, m_camera, m_sounds); break;
+        case Request::Kind::Move: tellOthers(car, car.move(*moved, request.how, request.amount, m_camera, m_sounds)); break;
         case Request::Kind::Play: car.play(request.sound, *moved->part, request.amount, m_camera, m_sounds); break;
-        default: car.use(*moved, request.kind == Request::Kind::Wheel, request.amount, m_camera, m_sounds); break;
+        default: tellOthers(car, car.use(*moved, request.kind == Request::Kind::Wheel, request.amount, m_camera, m_sounds)); break;
         }
     }
 }
