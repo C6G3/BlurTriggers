@@ -2,6 +2,7 @@
 add_library(blur_triggers STATIC
     AddOn.cpp
     Car.cpp
+    Clip.cpp
     Drawings.cpp
     Game.cpp
     GameCheck.cpp

@@ -225,7 +225,8 @@ std::string wrongWith(const Trigger& trigger)
         return "";
     if (!trigger.opensPart())
         return std::format("the plugin has no function {}, only \"open\". For one of a script it needs the line Script=, too", trigger.function);
-    return !trigger.part || isInTheCabin(*trigger.part) ? "Function=open needs a part that can be opened (Part=)" : "";
+    const bool isPart = trigger.part && !isInTheCabin(*trigger.part);
+    return isPart || !trigger.clip.empty() ? "" : "Function=open needs a part that can be opened (Part=), or a clip (Clip=)";
 }
 
 Trigger triggerFrom(Reader& reader, std::string_view name)
@@ -242,6 +243,8 @@ Trigger triggerFrom(Reader& reader, std::string_view name)
         trigger.script = *script;
     if (const std::string* function = reader.find("function"))
         trigger.function = function->ends_with("()") ? function->substr(0, function->size() - 2) : *function;
+    if (const std::string* clip = reader.find("clip"))
+        trigger.clip = lowered(*clip);
     trigger.buttons = {Event::Left};
     if (trigger.opensPart()) // the wheel does it bit by bit
         trigger.buttons.push_back(Event::Wheel);
@@ -339,10 +342,11 @@ void Files::createSettings(std::string_view text) const
         warning("{} can't be written", m_settings.string());
 }
 
-Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn)
+Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn)
 {
     const auto isPlain = [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-' || c == ' ' || c == '.'; };
     m_ofAddOn = std::move(ofAddOn);
+    m_folderOfAddOn = std::move(folderOfAddOn);
     m_ofCar.clear();
     for (const std::string& name : names)
         if (!name.empty() && std::ranges::all_of(name, isPlain) && name.front() != '.')
@@ -371,12 +375,27 @@ std::optional<std::string> Files::sound(const std::string& name) const
 {
     if (name.empty() || name.find_first_of("\\/:") != std::string::npos) // it would lead somewhere else
         return std::nullopt;
-    if (std::optional<std::string> content = m_ofAddOn ? m_ofAddOn("trigger sounds\\" + name) : std::nullopt)
-        return content;
+    for (const char* folder : {"audio\\", "trigger sounds\\"}) // until 0.3 they had a folder of their own
+        if (std::optional<std::string> content = m_ofAddOn ? m_ofAddOn(folder + name) : std::nullopt)
+            return content;
     if (std::optional<std::string> content = contentOf(m_folder / std::u8string(name.begin(), name.end())))
         return content;
     const auto found = m_builtIn.find(lowered(name));
     return found != m_builtIn.end() ? std::optional(std::string(found->second)) : std::nullopt;
+}
+
+std::map<std::string, std::string> Files::clips() const
+{
+    std::map<std::string, std::string> found;
+    if (m_ofAddOn && m_folderOfAddOn)
+        for (const std::string& name : m_folderOfAddOn("animations"))
+            if (const std::string small = lowered(name); small.ends_with(".cycle"))
+                found.emplace(small, m_ofAddOn("animations\\" + name).value_or(""));
+    std::error_code ignored;
+    for (const auto& entry : std::filesystem::directory_iterator(m_folder, ignored))
+        if (const std::string small = lowered(entry.path().filename().string()); small.ends_with(".cycle"))
+            found.emplace(small, contentOf(entry.path()).value_or(""));
+    return found;
 }
 
 } // namespace triggers

@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace triggers {
@@ -22,6 +23,7 @@ struct Moving {
     PartName part;
     Opening how;          ///< with the way it goes, also when that hasn't changed
     float amount = 0;     ///< 0: shut, 1: open
+    std::string clip;     ///< not a part, but this clip of the car is played up to there
 };
 
 class Together {
@@ -44,6 +46,7 @@ private:
     struct Key {
         std::uint8_t car;
         int kind, place;
+        std::string clip;
         friend auto operator<=>(const Key&, const Key&) = default;
     };
     /// Which movement of a part it is. When two players move it at the same time, the one with the higher number counts, on every PC.
@@ -59,7 +62,7 @@ private:
         float untilNext = 0; ///< seconds
     };
 
-    static Key keyOf(const Moving& moving) { return {moving.car, moving.part.kind, moving.part.place}; }
+    static Key keyOf(const Moving& moving) { return {moving.car, moving.part.kind, moving.part.place, moving.clip}; }
     static std::vector<std::byte> write(const Told& told);
 
     std::map<Key, Turn> m_turns; ///< the last movement of every part

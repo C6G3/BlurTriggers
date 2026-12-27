@@ -55,6 +55,7 @@ struct Trigger {
     std::string textShut, textOpen;
 
     std::string script, function;      ///< what happens then: a function of a script, or without one a function of the plugin
+    std::string clip;                  ///< it is open when this clip has been played: "roof.cycle"
     std::vector<Event> buttons;        ///< what it listens to. The first one is shown
     int key = 0;                       ///< does the same as a click. A virtual key code of Windows
 
@@ -71,7 +72,7 @@ struct Trigger {
     View view = View::Anywhere;
 
     bool listensTo(Event event) const;
-    /// The function that is built in: the part opens and shuts. "Function=open"
+    /// The function that is built in: the part opens and shuts, or the clip is played to its end and back. "Function=open"
     bool opensPart() const { return script.empty() && function == "open"; }
 };
 

@@ -1,7 +1,8 @@
 #pragma once
-// One car on the track, as long as it is there: which triggers it has and where, and what of it is open. It keeps that also while nobody can
-// use its triggers.
+// One car on the track, as long as it is there: which triggers it has and where, which clips, and what of it is open. It keeps that also while
+// nobody can use its triggers.
 
+#include "Clip.hpp"
 #include "Settings.hpp"
 #include "Sounds.hpp"
 #include "Triggers.hpp"
@@ -57,7 +58,7 @@ public:
         bool opensPart() const { return on && !isInTheCabin(on->name); }
     };
     std::vector<Active>& triggers() { return m_active; }
-    bool isOpen(const Active& active) const { return active.opensPart() ? positionOf(*active.on->part).aim > 0.5f : active.isOn; }
+    bool isOpen(const Active& active) const;
 
     /// Where its triggers are in this picture, one for each. Nobody can use them while the car sleeps.
     void addHandles(const Picture& picture, bool isAwake, std::vector<Handle>& handles) const;
@@ -68,12 +69,15 @@ public:
     };
     Position positionOf(const blur::Part& part) const;
     bool isDrawn(const blur::Part& part) const;
+    /// The same for a trigger, whether a hinge or a clip is what opens it.
+    Position positionOf(const Active& active) const;
 
-    /// What has happened to a part, so that it can happen on other PCs as well: with the way it goes, and how far.
+    /// What has happened to a part, so that it can happen on other PCs as well: with the way it goes, and how far. Or a clip was played.
     struct Done {
         PartName part;
         Opening how;
         float amount;
+        std::string clip;
     };
     /// What such a part does by itself: a click opens it, or shuts it again, and the wheel does it bit by bit.
     std::optional<Done> use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds);
@@ -84,9 +88,17 @@ public:
     /// Plays a sound from where a part is.
     void play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, Sounds& sounds) const;
 
+    /// Plays one of its clips up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it; 0: as long as it is. `sound` is heard for as
+    /// long as it moves something. Nothing: it has no such clip.
+    std::optional<Done> animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds);
+    /// The same with a click, which plays it to its end or back, or with the wheel bit by bit.
+    std::optional<Done> animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds);
+    /// How far each of its clips has been played, and where it is going.
+    std::vector<std::pair<std::string, Position>> clips() const;
+
     /// Puts every part that is on its way, or open, where it belongs in this picture.
     void moveParts(float seconds, const Frame& camera, Sounds& sounds);
-    bool hasOpenParts() const { return !m_going.empty(); }
+    bool hasOpenParts() const { return !m_seats.empty(); }
 
     /// What the game's physics shall do with a part. It happens where the game does such things itself: Game::onReadyCar().
     struct Order {
@@ -105,9 +117,32 @@ private:
         float seconds = 1;
         PartSounds sounds;
         bool isAjar = false; ///< open so far that one will hear it fall shut
-        Frame shut, last;    ///< where it sat before, and where the plugin put it last. In what it hangs on
+    };
+    /// A clip, and how far it has been played.
+    struct Playing {
+        struct Moves {
+            blur::Part* part;
+            std::size_t track; ///< of the clip
+        };
+        Clip clip;
+        std::vector<Moves> moves;
+        Position position;
+        float seconds = 1;
+        std::string sound;
+
+        bool isMoving() const { return position.amount != position.aim; }
+        bool isAtBeginning() const { return position.amount == 0 && position.aim == 0; }
+    };
+    /// A part that isn't where the game has it: where it sat before, and where the plugin put it last. In what it hangs on.
+    struct Seat {
+        Frame shut, last;
     };
 
+    void readClips();
+    const Playing* clipNamed(const std::string& name) const;
+    void forgetWhatTheGameHasMoved();
+    void moveGoing(float seconds, const Frame& camera, Sounds& sounds);
+    void moveClips(float seconds, const Frame& camera, Sounds& sounds);
     Moved movedPart(blur::Part& part) const;
     Vec3 placeOf(const Active& active, bool isInside) const;
     void prepare(const std::string& sound, Sounds& sounds) const;
@@ -122,6 +157,8 @@ private:
     Box m_cabin;
     std::vector<Active> m_active;
     std::map<blur::Part*, Going, std::less<>> m_going;
+    std::map<std::string, Playing> m_clips; ///< by their names, in small letters
+    std::map<blur::Part*, Seat, std::less<>> m_seats;
     std::vector<Order> m_orders;
 };
 

@@ -183,6 +183,28 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersPosition(const char* pa
     return answer;
 }
 
+/// Plays a clip that the car brings along, "roof.cycle", from where it is up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it;
+/// 0: as long as it is. `sound` is heard for as long as it moves something; null: none. 1; 0 when the car has no such clip.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersAnimate(const char* clip, float amount, float seconds, const char* sound)
+{
+    int answer = 0;
+    carefully("A script", [&] { answer = g_game->animate(clip, amount, seconds, sound != nullptr ? sound : "") ? 1 : 0; });
+    return answer;
+}
+
+/// How far a clip has been played, and where it is going: 0 to 1.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersAnimation(const char* clip, float* amount, float* aim)
+{
+    int answer = 0;
+    carefully("A script", [&] {
+        const auto position = g_game->positionOf(std::string(clip));
+        answer = position ? 1 : 0;
+        *amount = position ? position->amount : 0;
+        *aim = position ? position->aim : 0;
+    });
+    return answer;
+}
+
 /// `sound` is the name of a .wav file. It comes from where the part is.
 extern "C" __declspec(dllexport) int __cdecl BlurTriggersSound(const char* sound, const char* part, float volume)
 {

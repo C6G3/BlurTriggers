@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <exception>
 #include <format>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,7 @@ namespace triggers {
 namespace {
 
 constexpr float kStep = 0.125f; ///< of the whole way, for one notch of the wheel
+constexpr const char* kSoundOfClips = "small motor.wav"; ///< when nobody says anything else
 
 Box boxOf(const blur::Element& element)
 {
@@ -99,15 +101,21 @@ void Car::readSettings(Sounds& sounds)
 {
     const std::vector<std::string> names = namesOf(m_record);
     m_active.clear(); // it points into the old settings
-    m_settings = m_files.load(names, [car = m_number](const std::string& file) { return fileOfAddOn(car, file); });
+    m_settings = m_files.load(names, [car = m_number](const std::string& file) { return fileOfAddOn(car, file); },
+                              [car = m_number](const std::string& folder) { return folderOfAddOn(car, folder); });
     if (m_settings.trace)
         info("car {} \"{}\", cabin {:.2f} {:.2f} {:.2f} to {:.2f} {:.2f} {:.2f}", m_number, names.empty() ? "" : names.back(), m_cabin.low.x,
              m_cabin.low.y, m_cabin.low.z, m_cabin.high.x, m_cabin.high.y, m_cabin.high.z);
     sounds.forget(soundOf("")); // they may have changed, too
+    readClips();
     for (const Trigger& trigger : m_settings.triggers) {
         const auto isThis = [&](const std::string& car) { return car == std::to_string(m_number) || std::ranges::find(names, car) != names.end(); };
         if (!trigger.cars.empty() && std::ranges::none_of(trigger.cars, isThis))
             continue;
+        if (!trigger.clip.empty() && clipNamed(trigger.clip) == nullptr) {
+            warning("\"{}\" is left out: this car has no clip {}", trigger.name, trigger.clip);
+            continue;
+        }
         Active active;
         active.trigger = &trigger;
         active.point = trigger.point.value_or(Vec3{});
@@ -167,7 +175,7 @@ void Car::addHandles(const Picture& picture, bool isAwake, std::vector<Handle>& 
         const bool isThere = isAwake && (part == nullptr || isDrawn(*part));
         const bool isShut = part != nullptr && positionOf(*part).amount < 0.05f; // what is open is seen from both sides
         const bool isRightSide = trigger.view == Trigger::View::Anywhere || (trigger.view == Trigger::View::Inside) == isInside;
-        const bool isCovered = isShut && (isInside ? !isInReachFromInside(active.on->name) : isHidden(active.on->name, active.point, camera, m_cabin));
+        const bool isCovered = isShut && (isInside ? !isInReachFromInside(active.on->name) && !trigger.pointInside : isHidden(active.on->name, active.point, camera, m_cabin));
         Handle handle;
         handle.place = placeOf(active, isInside);
         handle.reach = trigger.reach;
@@ -179,7 +187,9 @@ void Car::addHandles(const Picture& picture, bool isAwake, std::vector<Handle>& 
 Vec3 Car::placeOf(const Active& active, bool isInside) const
 {
     const Vec3& point = isInside ? active.pointInside : active.point;
-    return active.on ? active.on->part->shown.toWorld(active.on->part->element->seat.toLocal(point)) : m_drawn->frame.toWorld(point);
+    // A lever for the bonnet, or a switch for the roof, stays where it is.
+    const bool isLever = isInside && active.trigger->pointInside && active.on && !isInReachFromInside(active.on->name);
+    return active.on && !isLever ? active.on->part->shown.toWorld(active.on->part->element->seat.toLocal(point)) : m_drawn->frame.toWorld(point);
 }
 
 /// What the game's physics have counts as open.
@@ -188,17 +198,31 @@ Car::Position Car::positionOf(const blur::Part& part) const
     if (part.isLoose)
         return {1, 1};
     const auto going = m_going.find(&part);
-    return going != m_going.end() ? Position{going->second.motion.amount(), going->second.motion.aim()} : Position{};
+    Position position = going != m_going.end() ? Position{going->second.motion.amount(), going->second.motion.aim()} : Position{};
+    for (const auto& [name, playing] : m_clips)
+        if (std::ranges::find(playing.moves, &part, &Playing::Moves::part) != playing.moves.end())
+            position = {std::max(position.amount, playing.position.amount), std::max(position.aim, playing.position.aim)};
+    return position;
 }
+
+Car::Position Car::positionOf(const Active& active) const
+{
+    if (const Playing* playing = clipNamed(active.trigger->clip))
+        return playing->position;
+    return active.opensPart() ? positionOf(*active.on->part) : Position{};
+}
+
+bool Car::isOpen(const Active& active) const { return active.opensPart() || !active.trigger->clip.empty() ? positionOf(active).aim > 0.5f : active.isOn; }
 
 std::optional<Car::Done> Car::use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds)
 {
     if (isInTheCabin(moved.name)) // a steering wheel doesn't open
         return std::nullopt;
     Opening how = usualOpening(moved.name);
-    if (m_going.contains(moved.part)) // it is on some way already, perhaps on that of a script
+    const auto going = m_going.find(moved.part);
+    if (going != m_going.end()) // it is on some way already, perhaps on that of a script
         how.action = {};
-    const float aim = positionOf(*moved.part).aim;
+    const float aim = moved.part->isLoose ? 1.0f : going != m_going.end() ? going->second.motion.aim() : 0.0f;
     if (!isWheel)
         return move(moved, how, aim > 0.5f ? 0.0f : 1.0f, camera, sounds);
     // What has come loose is fastened first.
@@ -221,13 +245,10 @@ std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float
             warning("the game has no hinge for {} in this car, so it can't be let go", nameOf(moved.name));
         play(opens ? how.sounds.open : how.sounds.close, part, 1, camera, sounds);
         m_orders.push_back({m_drawn, &part, opens ? how.action.degrees : 0});
-        return Done{moved.name, how, opens ? 1.0f : 0.0f};
+        return Done{moved.name, how, opens ? 1.0f : 0.0f, ""};
     }
 
-    auto [place, isNew] = m_going.try_emplace(&part);
-    Going& going = place->second;
-    if (isNew)
-        going.shut = going.last = part.seat;
+    Going& going = m_going[&part];
     if (how.action.kind != Action::Kind::None) {
         going.action = how.action;
         going.way = {moved.hinge, how.action.kind == Action::Kind::Open ? how.action.degrees : 0, how.action.slide};
@@ -237,20 +258,25 @@ std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float
     if (going.way.slide != Vec3{} && how.sounds.move.empty()) // that is a motor, which one hears all the way
         going.sounds = {"", "", amount > 0 ? how.sounds.open : how.sounds.close};
     going.motion.moveTo(amount);
-    return Done{moved.name, {going.action, how.seconds, how.sounds}, going.motion.aim()};
+    return Done{moved.name, {going.action, how.seconds, how.sounds}, going.motion.aim(), ""};
 }
 
 void Car::moveLike(const Done& done, const Frame& camera, Sounds& sounds)
 {
-    const std::optional<Moved> moved = partOf(done.part);
-    if (!moved)
-        return;
-    Opening how = done.how;
-    const Opening usual = usualOpening(moved->name, how.action.kind != Action::Kind::None ? std::optional(how.action) : std::nullopt);
     const auto instead = [this](std::string& sound, const std::string& ours) {
         if (!sound.empty() && !m_files.sound(sound))
             sound = ours;
     };
+    Opening how = done.how;
+    if (!done.clip.empty()) {
+        instead(how.sounds.move, kSoundOfClips);
+        animate(done.clip, done.amount, how.seconds, how.sounds.move, sounds);
+        return;
+    }
+    const std::optional<Moved> moved = partOf(done.part);
+    if (!moved)
+        return;
+    const Opening usual = usualOpening(moved->name, how.action.kind != Action::Kind::None ? std::optional(how.action) : std::nullopt);
     instead(how.sounds.open, usual.sounds.open);
     instead(how.sounds.close, usual.sounds.close);
     instead(how.sounds.move, usual.sounds.move);
@@ -281,42 +307,164 @@ void Car::play(const std::string& sound, const blur::Part& part, float volume, c
 
 void Car::moveParts(float seconds, const Frame& camera, Sounds& sounds)
 {
-    constexpr float kAjar = 0.1f;
-    for (auto entry = m_going.begin(); entry != m_going.end();) {
-        blur::Part& part = *entry->first;
-        Going& going = entry->second;
-        const bool wasPutBack = part.seat != going.last; // by the game: a new race with the same car, or a repair
-        const bool hasCrashed = part.isLoose || part.isGone;
-        const bool hasMotor = !going.sounds.move.empty() || going.way.slide != Vec3{};
-        const float before = going.motion.amount();
-        going.motion.update(seconds, going.seconds, hasMotor ? Motion::Drive::Motor : Motion::Drive::Push);
-        const float amount = going.motion.amount();
-        if (!wasPutBack && !hasCrashed) {
-            if (before == 0 && amount > 0 && going.motion.aim() > 0)
-                play(going.sounds.open, part, 1, camera, sounds);
-            if (amount == 0 && std::exchange(going.isAjar, false))
-                play(going.sounds.close, part, 1, camera, sounds);
-            going.isAjar = going.isAjar || amount > kAjar;
-            if (!going.sounds.move.empty() && seconds > 0 && !going.motion.isAtRest())
-                sounds.keepPlaying(&part, soundOf(going.sounds.move), heardFrom(camera, middleOf(part), m_settings.volume));
-        }
-        const bool isShut = going.motion.isAtRest() && amount == 0;
-        if (wasPutBack || hasCrashed || isShut) {
-            if (!wasPutBack)
-                part.seat = going.shut;
-            entry = m_going.erase(entry);
-            continue;
-        }
+    forgetWhatTheGameHasMoved();
+    moveGoing(seconds, camera, sounds);
+    moveClips(seconds, camera, sounds);
 
+    // Everything that moves a part adds to where it sits when it is shut.
+    std::map<blur::Part*, Frame, std::less<>> seats;
+    const auto seatOf = [&](blur::Part& part) -> Frame& {
+        const auto known = m_seats.try_emplace(&part, Seat{part.seat, part.seat}).first;
+        return seats.try_emplace(&part, known->second.shut).first->second;
+    };
+    for (const auto& [part, going] : m_going) {
         // The way is known in the car, the seat in what the part hangs on.
-        const Frame parent = part.parent != nullptr && part.parent->element != nullptr ? part.parent->element->seat : Frame{};
+        const Frame parent = part->parent != nullptr && part->parent->element != nullptr ? part->parent->element->seat : Frame{};
         Way way = going.way;
         if (way.hinge)
             way.hinge = seenFrom(parent, *way.hinge);
         way.slide = parent.axes.toLocal(way.slide);
-        going.last = way.moved(going.shut, amount);
-        part.seat = going.last;
-        ++entry;
+        Frame& seat = seatOf(*part);
+        seat = way.moved(seat, going.motion.amount());
+    }
+    for (const auto& [name, playing] : m_clips) {
+        if (playing.isAtBeginning())
+            continue;
+        for (const Playing::Moves& moves : playing.moves) {
+            if (moves.part->isLoose || moves.part->isGone) // the game's physics have it
+                continue;
+            Frame& seat = seatOf(*moves.part);
+            seat = playing.clip.tracks()[moves.track].at(playing.position.amount).of(seat);
+        }
+    }
+    std::erase_if(m_seats, [&](auto& entry) {
+        auto& [part, seat] = entry;
+        const auto now = seats.find(part);
+        part->seat = seat.last = now != seats.end() ? now->second : seat.shut;
+        return now == seats.end();
+    });
+}
+
+/// A crash has loosened a part, or taken it away: from now on the game's physics move it. Or the game has put it back, in a new race with the
+/// same car or by a repair: then it is shut.
+void Car::forgetWhatTheGameHasMoved()
+{
+    std::erase_if(m_seats, [this](const auto& entry) {
+        const auto& [part, seat] = entry;
+        const bool wasPutBack = part->seat != seat.last, hasCrashed = part->isLoose || part->isGone;
+        if (!wasPutBack && !hasCrashed)
+            return false;
+        m_going.erase(part);
+        if (!wasPutBack)
+            part->seat = seat.shut;
+        else if (!hasCrashed)
+            for (auto& [name, playing] : m_clips)
+                if (std::ranges::find(playing.moves, part, &Playing::Moves::part) != playing.moves.end())
+                    playing.position = {};
+        return true;
+    });
+}
+
+void Car::moveGoing(float seconds, const Frame& camera, Sounds& sounds)
+{
+    constexpr float kAjar = 0.1f;
+    std::erase_if(m_going, [&](auto& entry) {
+        blur::Part& part = *entry.first;
+        Going& going = entry.second;
+        const bool hasMotor = !going.sounds.move.empty() || going.way.slide != Vec3{};
+        const float before = going.motion.amount();
+        going.motion.update(seconds, going.seconds, hasMotor ? Motion::Drive::Motor : Motion::Drive::Push);
+        const float amount = going.motion.amount();
+        if (before == 0 && amount > 0 && going.motion.aim() > 0)
+            play(going.sounds.open, part, 1, camera, sounds);
+        if (amount == 0 && std::exchange(going.isAjar, false))
+            play(going.sounds.close, part, 1, camera, sounds);
+        going.isAjar = going.isAjar || amount > kAjar;
+        if (!going.sounds.move.empty() && seconds > 0 && !going.motion.isAtRest())
+            sounds.keepPlaying(&part, soundOf(going.sounds.move), heardFrom(camera, middleOf(part), m_settings.volume));
+        return going.motion.isAtRest() && amount == 0;
+    });
+}
+
+// The clips ------------------------------------------------------------------------------------
+
+void Car::readClips()
+{
+    if (std::ranges::any_of(m_clips, [](const auto& entry) { return !entry.second.isAtBeginning(); })) // one of them is being used
+        return;
+    m_clips.clear();
+    for (const auto& [name, content] : m_files.clips()) {
+        try {
+            Playing playing{.clip = Clip(content), .moves = {}, .position = {}, .seconds = 1, .sound = {}};
+            const std::vector<Clip::Track>& tracks = playing.clip.tracks();
+            std::string others;
+            for (std::size_t i = 0; i < tracks.size(); ++i) {
+                const std::optional<PartName> part = partNamed(tracks[i].part());
+                blur::Part* moved = part ? partIn(*m_drawn, *part) : nullptr;
+                if (moved != nullptr && tracks[i].moves())
+                    playing.moves.push_back({moved, i});
+                else if (tracks[i].moves())
+                    others += (others.empty() ? "" : ", ") + tracks[i].part();
+            }
+            if (!others.empty())
+                warning("{} also moves {}, which this car hasn't got as a part that can move", name, others);
+            if (playing.moves.empty())
+                warning("{} moves nothing in this car", name);
+            else
+                m_clips.emplace(name, std::move(playing));
+        } catch (const std::exception& error) {
+            warning("the clip {} can't be used: {}", name, error.what());
+        }
+    }
+}
+
+const Car::Playing* Car::clipNamed(const std::string& name) const
+{
+    const auto found = m_clips.find(lowered(name));
+    return found != m_clips.end() ? &found->second : nullptr;
+}
+
+std::optional<Car::Done> Car::animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds)
+{
+    constexpr float kShortest = 0.05f; // seconds
+    const auto found = m_clips.find(lowered(clip));
+    if (found == m_clips.end())
+        return std::nullopt;
+    Playing& playing = found->second;
+    prepare(sound, sounds);
+    playing.position.aim = std::clamp(amount, 0.0f, 1.0f);
+    playing.seconds = std::max(seconds > 0 ? seconds : playing.clip.seconds(), kShortest);
+    playing.sound = sound;
+    return Done{{}, {{}, playing.seconds, {"", "", sound}}, playing.position.aim, found->first};
+}
+
+std::optional<Car::Done> Car::animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds)
+{
+    const Playing* playing = clipNamed(clip);
+    if (playing == nullptr)
+        return std::nullopt;
+    const float aim = playing->position.aim;
+    return animate(clip, isWheel ? aim + notches * kStep : aim > 0.5f ? 0.0f : 1.0f, 0, kSoundOfClips, sounds);
+}
+
+std::vector<std::pair<std::string, Car::Position>> Car::clips() const
+{
+    std::vector<std::pair<std::string, Position>> all;
+    for (const auto& [name, playing] : m_clips)
+        all.emplace_back(name, playing.position);
+    return all;
+}
+
+void Car::moveClips(float seconds, const Frame& camera, Sounds& sounds)
+{
+    for (auto& [name, playing] : m_clips) {
+        auto& [amount, aim] = playing.position;
+        if (!playing.isMoving())
+            continue;
+        const float step = seconds / playing.seconds;
+        amount = aim > amount ? std::min(amount + step, aim) : std::max(amount - step, aim);
+        if (!playing.sound.empty() && seconds > 0)
+            sounds.keepPlaying(&playing, soundOf(playing.sound), heardFrom(camera, middleOf(*playing.moves.front().part), m_settings.volume));
     }
 }
 

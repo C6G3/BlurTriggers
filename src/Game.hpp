@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace triggers {
@@ -55,6 +56,12 @@ public:
     bool play(const std::string& sound, PartName part, float volume);
     /// How far a part is open, and where it is going: 0 to 1.
     std::optional<Car::Position> positionOf(PartName part) const;
+
+    // The same for a clip of the car. They say whether it has this one.
+
+    /// Plays it up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it, 0: as long as it is. The sound is heard for as long.
+    bool animate(const std::string& clip, float amount, float seconds, const std::string& sound);
+    std::optional<Car::Position> positionOf(const std::string& clip) const;
 
 private:
     /// A car whose triggers the player can use, or could once in this race. What is open there stays in its mind.
@@ -110,11 +117,12 @@ private:
 
     /// What a script wants.
     struct Request {
-        enum class Kind { Move, Click, Wheel, Play } kind;
+        enum class Kind { Move, Click, Wheel, Play, Animate } kind;
         PartName part;
         Opening how;
         float amount; ///< how far, how many notches, or how loud
         std::string sound;
+        std::string clip;
     };
     bool ask(Request request);
     struct Known {
@@ -126,6 +134,7 @@ private:
     std::vector<Car::Order> m_orders;
     std::vector<Request> m_requests;
     std::vector<Known> m_known; ///< the parts of the car that scripts mean
+    std::vector<std::pair<std::string, Car::Position>> m_knownClips; ///< and its clips
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point m_lastPicture{};

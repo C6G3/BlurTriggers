@@ -15,10 +15,11 @@ namespace {
 
 constexpr std::array<char, 3> kMark{'B', 'T', 'R'};
 constexpr std::uint8_t kVersion = 1; ///< who says something of another version isn't understood
+constexpr int kClip = static_cast<int>(Action::Kind::Loosen) + 1; ///< what comes in the place of an action when it is a clip. Until 0.3 there were none
 
 constexpr float kAgain[] = {0.1f, 0.3f, 0.6f, 1.5f, 3.0f}; ///< seconds from one time to the next
 constexpr float kQuickest = 0.05f;                         ///< the wheel of the mouse can move a part many times in a second
-constexpr std::size_t kLongestName = 40;                   ///< of a sound
+constexpr std::size_t kLongestName = 40;                   ///< of a sound or a clip
 constexpr float kWidest = 360, kLongest = 5, kSlowest = 60; ///< degrees, metres, seconds: no part of a car needs more
 
 void put(std::vector<std::byte>& bytes, const void* data, std::size_t size)
@@ -69,7 +70,7 @@ public:
         m_isGood = m_isGood && value < end;
         return m_isGood ? value : 0;
     }
-    /// The name of a sound: never a way to another folder.
+    /// The name of a sound or a clip: never a way to another folder.
     std::string name()
     {
         const auto size = static_cast<std::size_t>(below(static_cast<int>(kLongestName) + 1));
@@ -130,11 +131,13 @@ std::vector<std::byte> Together::write(const Told& told)
     put(out, moving.car);
     put(out, static_cast<std::uint8_t>(moving.part.kind));
     put(out, static_cast<std::uint8_t>(moving.part.place));
-    put(out, static_cast<std::uint8_t>(moving.how.action.kind));
+    put(out, static_cast<std::uint8_t>(moving.clip.empty() ? static_cast<int>(moving.how.action.kind) : kClip));
     for (const float value : {moving.amount, moving.how.action.degrees, moving.how.action.slide.x, moving.how.action.slide.y, moving.how.action.slide.z, moving.how.seconds})
         put(out, value);
     for (const std::string* name : {&moving.how.sounds.open, &moving.how.sounds.close, &moving.how.sounds.move})
         put(out, *name);
+    if (!moving.clip.empty())
+        put(out, moving.clip);
     return out;
 }
 
@@ -149,7 +152,8 @@ std::optional<Moving> Together::hear(std::uint8_t sender, std::span<const std::b
     moving.part.kind = in.below(blur::kKinds);
     moving.part.place = in.below(blur::kPlaces);
     Action& action = moving.how.action;
-    action.kind = static_cast<Action::Kind>(in.below(static_cast<int>(Action::Kind::Loosen) + 1));
+    const int kind = in.below(kClip + 1);
+    action.kind = kind == kClip ? Action::Kind::None : static_cast<Action::Kind>(kind);
     moving.amount = in.number(0, 1);
     action.degrees = in.number(-kWidest, kWidest);
     for (float* value : {&action.slide.x, &action.slide.y, &action.slide.z})
@@ -157,7 +161,9 @@ std::optional<Moving> Together::hear(std::uint8_t sender, std::span<const std::b
     moving.how.seconds = in.number(0, kSlowest);
     for (std::string* name : {&moving.how.sounds.open, &moving.how.sounds.close, &moving.how.sounds.move})
         *name = in.name();
-    if (!in.isGood())
+    if (kind == kClip)
+        moving.clip = in.name();
+    if (!in.isGood() || (kind == kClip && moving.clip.empty()))
         return std::nullopt;
 
     const Key key = keyOf(moving);

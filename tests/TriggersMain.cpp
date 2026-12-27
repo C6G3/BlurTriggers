@@ -1,8 +1,9 @@
-// Tries everything that works without the game: the parts and how they open, which trigger the pointer is at, the pointer
-// itself, the settings and the sounds.
+// Tries everything that works without the game: the parts and how they open, clips, which trigger the pointer is at, the pointer
+// itself, the settings and the sounds. With a folder, triggers_test [folder] also reads every .cycle in there.
 
 #include "AddOn.hpp"
 #include "Car.hpp"
+#include "Clip.hpp"
 #include "Parts.hpp"
 #include "Settings.hpp"
 #include "Sounds.hpp"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -289,11 +291,11 @@ void files(const std::filesystem::path& folder)
     const auto ofAddOn = [](const std::string& file) -> std::optional<std::string> {
         if (file == "BlurTriggers.ini")
             return "[Trigger door]\nReach=0.4\nSize=2\n[Trigger Wing]\nPart=Wing BackLeft\nScript=chiron.lua\nFunction=wing\n";
-        return file == "trigger sounds\\door open.wav" ? std::optional("of the add-on") : std::nullopt;
+        return file == "audio\\door open.wav" || file == "trigger sounds\\boot open.wav" ? std::optional("of the add-on") : std::nullopt;
     };
     const Settings chiron = own.load({"chiron"}, ofAddOn);
     check(chiron.triggers.size() == 2 && chiron.triggers.at(0).reach == 0.4f && chiron.triggers.at(0).part, "what an add-on car says counts instead of the usual, and the rest stays");
-    check(own.sound("door open.wav") == "of the add-on" && own.sound("door close.wav") == "usual", "... and so do its sounds");
+    check(own.sound("door open.wav") == "of the add-on" && own.sound("boot open.wav") == "of the add-on" && own.sound("door close.wav") == "usual", "... and so do its sounds, also in the folder they had at first");
     check(doorOf({"bmw"}, [](const std::string&) { return std::optional<std::string>(); }).reach == 0.6f && own.sound("door open.wav") == "usual", "an add-on that says nothing is like every other car");
 
     // What the player has changed.
@@ -384,6 +386,152 @@ void cars(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
 }
 
+/// The roof of the clip that comes with the tests: it goes up by 4 cm, and then 80 cm back over the engine, in 2.4 seconds.
+constexpr Vec3 kFrontEdge{0.3f, 0.8f, 0.46f}, kFrontEdgeWhenOpen{0.3f, 0.8916f, -0.3464f};
+
+void clip()
+{
+    const std::string content = contentOf(CLIP);
+    const Clip roof(content);
+    check(roof.tracks().size() == 2 && roof.tracks()[1].part() == "e_wing_top" && alike(roof.seconds(), 57 / 24.0f), "a clip says what it moves, and how long it is");
+    const Clip::Track &root = roof.tracks()[0], &panel = roof.tracks()[1];
+    check(!root.moves() && panel.moves() && alike(root.at(1).of(kFrontEdge), kFrontEdge), "what stays the same all the time doesn't move");
+    check(alike(panel.at(0).of(kFrontEdge), kFrontEdge) && alike(panel.at(-3).of(kFrontEdge), kFrontEdge), "at its beginning everything is where it was");
+    check(alike(panel.at(1).of(kFrontEdge), kFrontEdgeWhenOpen, 2e-3f) && alike(panel.at(2).of(kFrontEdge), kFrontEdgeWhenOpen, 2e-3f), "at its end the roof is behind the seats");
+    const Vec3 lifted = panel.at(0.24f).of(kFrontEdge);
+    check(lifted.y > kFrontEdge.y + 0.035f && lifted.z > kFrontEdge.z - 0.05f, "... and before that it goes up");
+    const Movement half = panel.at(0.6f);
+    check(alike(length(half.turn.right), 1) && alike(length(half.turn.up), 1) && alike(dot(half.turn.up, half.turn.forward), 0), "between two frames it stays as large as it is");
+    const Frame seat{{{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}}, {0.3f, 0.5f, 0}}; // it has its zero point somewhere else, and is turned
+    check(alike(half.of(seat).toWorld({0.2f, 0.1f, 0.3f}), half.of(seat.toWorld({0.2f, 0.1f, 0.3f})), 1e-4f), "a part that sits somewhere goes along");
+
+    const auto isRefused = [](std::string_view what) {
+        try {
+            Clip no(what);
+            return false;
+        } catch (const std::exception&) {
+            return true;
+        }
+    };
+    bool isSafe = true;
+    for (std::size_t size = 0; size < content.size(); ++size)
+        isSafe = isSafe && isRefused(std::string_view(content).substr(0, size));
+    check(isSafe && isRefused("RIFF....WAVE, and no clip at all, but a text that is long enough for one"), "what is no clip, or half a one, is none");
+    for (std::size_t at = 0; at < content.size(); ++at) // whatever stands there: it may be refused, but nothing else happens
+        for (const char value : {'\0', '\x7F', '\xFF'}) {
+            std::string changed = content;
+            changed[at] = value;
+            isRefused(changed);
+        }
+    check(true, "a damaged one does no harm");
+}
+
+/// Every clip in a folder, the game's own ones for example.
+void clipsIn(const std::filesystem::path& folder)
+{
+    int good = 0, all = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
+        if (entry.path().extension() != ".cycle")
+            continue;
+        ++all;
+        try {
+            const Clip one(contentOf(entry.path()));
+            bool isFine = true;
+            for (const Clip::Track& track : one.tracks())
+                for (const float share : {0.0f, 0.37f, 1.0f}) {
+                    const Vec3 place = track.at(share).of(Vec3{1, 1, 1});
+                    isFine = isFine && length(place) < 1'000'000; // also false for what isn't a number. A helicopter flies far
+                }
+            good += isFine ? 1 : 0;
+            if (!isFine)
+                std::printf("       %s: something goes too far\n", entry.path().filename().string().c_str());
+        } catch (const std::exception& error) {
+            std::printf("       %s: %s\n", entry.path().filename().string().c_str(), error.what());
+        }
+    }
+    std::printf("       %d of %d clips\n", good, all);
+    check(good == all, "all clips of that folder can be read");
+}
+
+/// A car with a door and a roof that a clip opens.
+void carWithRoof(const std::filesystem::path& folder)
+{
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder / "BlurTriggers");
+    std::filesystem::copy_file(CLIP, folder / "BlurTriggers" / "Roof.cycle");
+    std::ofstream(folder / "BlurTriggers" / "broken.cycle") << "nothing";
+    const Files files(folder / "BlurTriggers.asi", {});
+    files.createSettings("[Trigger Door]\nPart=Door Left\nFunction=open\n[Trigger Roof]\nPart=Wing Top\nText=Open | Close\nClip=ROOF.cycle\nFunction=open\nPointInside=0 0.74 0.33\n"
+                         "[Trigger Other]\nPart=Door Left\nClip=other.cycle\nFunction=open\n");
+    Sounds silent;
+    const Frame camera;
+    FakeCar fake(1);
+    blur::Element panel{{}, {-0.56f, 0.76f, -0.49f}, {0.56f, 0.86f, 0.47f}};
+    blur::Part& roof = fake.drawn->parts[12].places[10];
+    roof.element = &panel;
+    const Frame shut = roof.seat;
+    Car car(10, fake.vehicle, nullptr, files);
+    car.readSettings(silent);
+    check(car.triggers().size() == 2 && car.clips().size() == 1 && car.clips()[0].first == "roof.cycle", "a car has the clips that move something in it, and no trigger for others");
+    Car::Active& active = car.triggers()[1];
+    const auto wait = [&](float seconds) {
+        for (float at = 0; at < seconds; at += 0.02f)
+            car.moveParts(0.02f, camera, silent);
+    };
+    const auto click = [&] { return car.animate(active.trigger->clip, false, 1, silent); };
+
+    check(!car.isOpen(active) && !car.animate("other.cycle", 1, 0, "", silent), "nothing happens for a clip that isn't there");
+    const std::optional<Car::Done> done = click();
+    check(done && done->clip == "roof.cycle" && done->amount == 1 && alike(done->how.seconds, 57 / 24.0f) && car.isOpen(active), "a click begins to open the roof");
+    wait(1);
+    check(car.positionOf(active).amount > 0.35f && car.positionOf(active).amount < 0.5f && !(roof.seat == shut), "it takes as long as the clip");
+    click();
+    wait(0.2f);
+    click();
+    wait(3);
+    check(alike(roof.seat.toWorld(kFrontEdge), kFrontEdgeWhenOpen, 2e-3f) && car.positionOf(roof).aim == 1, "one can change one's mind on the way, and then it is open");
+    car.readSettings(silent);
+    wait(5);
+    check(alike(roof.seat.toWorld(kFrontEdge), kFrontEdgeWhenOpen, 2e-3f) && car.isOpen(car.triggers()[1]), "it stays open, also when the settings are read again");
+    car.use(*car.triggers()[0].on, false, 1, camera, silent);
+    wait(3);
+    check(car.isOpen(car.triggers()[0]) && car.isOpen(car.triggers()[1]), "a door and the roof can be open at the same time");
+    car.animate("roof.cycle", 0, 0.5f, "", silent);
+    wait(0.6f);
+    check(roof.seat == shut && !car.isOpen(car.triggers()[1]) && car.isOpen(car.triggers()[0]), "another time than that of the clip: the roof is shut again, exactly where it was");
+
+    car.animate("roof.cycle", 0.5f, 0, "", silent);
+    wait(3);
+    check(alike(car.clips()[0].second.amount, 0.5f), "it also goes half the way");
+    roof.seat = shut;
+    wait(0.1f);
+    check(car.clips()[0].second.amount == 0 && roof.seat == shut && car.isOpen(car.triggers()[0]), "when the game puts the roof back, it is shut, and the door isn't");
+    click();
+    wait(3);
+    roof.isLoose = true;
+    wait(0.1f);
+    check(roof.seat == shut && fake.part().isLoose == false, "what a crash has loosened belongs to the game's physics");
+    roof.isLoose = false;
+    car.animate("roof.cycle", 0, 0, "", silent);
+    wait(3);
+
+    Picture picture;
+    picture.camera.place = {-0.35f, 0.6f, -0.1f}; // from the driver's seat
+    const auto seen = [&] {
+        std::vector<Handle> handles;
+        car.addHandles(picture, true, handles);
+        return handles.at(1);
+    };
+    roof.shown = {};
+    const Handle switchShut = seen();
+    click();
+    wait(3);
+    roof.shown = roof.seat;
+    const Handle switchOpen = seen();
+    check(switchShut.isInSight && switchOpen.isInSight && alike(switchShut.place, {0, 0.74f, 0.33f}) && alike(switchOpen.place, switchShut.place), "its switch in the cabin stays where it is");
+    std::filesystem::remove_all(folder);
+}
+
 /// Two players who tell each other what they open.
 void together()
 {
@@ -426,13 +574,28 @@ void together()
     }
     check(sent.size() > 10 && sent.size() <= 25, "many movements in a second don't make as many messages");
 
+    Moving roof;
+    roof.car = 7;
+    roof.how = {{}, 2.4f, {"", "", "roof.wav"}};
+    roof.amount = 1;
+    roof.clip = "roof.cycle";
+    anna.tell(1, roof);
+    say(anna, 0.02f);
+    const Message clip = sent.front();
+    const std::optional<Moving> played = ben.hear(1, clip);
+    check(played && played->clip == "roof.cycle" && played->amount == 1 && played->how.seconds == 2.4f && played->how.sounds.move == "roof.wav" && !ben.hear(1, clip), "a clip that one of them plays runs on the other PC as well");
+    Message nameless = clip;
+    nameless.resize(clip.size() - roof.clip.size());
+    nameless.back() = std::byte{0};
+    check(!Together().hear(1, nameless) && !Together().hear(1, std::span(clip).first(clip.size() - 1)), "... if it has a name");
+
     const auto isRefused = [&](std::size_t at, int value) {
         Message changed = first;
         changed[at] = static_cast<std::byte>(value);
         return !Together().hear(1, changed);
     };
     check(isRefused(0, 'X') && isRefused(3, 9), "what isn't from this plugin, or from another version, isn't understood");
-    check(isRefused(7, 200) && isRefused(8, 16) && isRefused(9, 4), "nor a part that no car has");
+    check(isRefused(7, 200) && isRefused(8, 16) && isRefused(9, 5), "nor a part that no car has");
     check(isRefused(13, 0x7F) && isRefused(17, 0x7F), "nor numbers that can't be");
     check(isRefused(34, 255) && isRefused(36, '\\') && isRefused(36, ':'), "nor a sound that is a way to another folder");
     bool isSafe = true;
@@ -468,17 +631,21 @@ void sounds()
 
 } // namespace
 
-int main()
+int main(int count, char** arguments)
 {
     names();
     hinges();
     motion();
+    clip();
+    if (count > 1)
+        clipsIn(arguments[1]);
     picking();
     sight();
     pointer();
     settings();
     files(std::filesystem::current_path() / "triggers_test files");
     cars(std::filesystem::current_path() / "triggers_test cars");
+    carWithRoof(std::filesystem::current_path() / "triggers_test roof");
     together();
     sounds();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);

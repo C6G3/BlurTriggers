@@ -4,6 +4,7 @@
 #include "Scripts.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <utility>
 
@@ -98,6 +99,7 @@ void Game::forgetRace()
     m_orders.clear();
     m_requests.clear();
     m_known.clear();
+    m_knownClips.clear();
 }
 
 /// Whose triggers he can use: those of his own car, wherever he is; of the one he sits in or was in last; and for a while of those that he was
@@ -210,7 +212,9 @@ void Game::use(Spot spot, Event event, float notches)
     spot->isOn = spot->isOn != (event != Event::Wheel);
     std::ranges::find(m_cars, &car, [](const Met& met) { return met.car.get(); })->staysAwake = car.settings().staysAwake;
     if (trigger.opensPart()) {
-        if (spot->on)
+        if (!trigger.clip.empty())
+            tellOthers(car, car.animate(trigger.clip, event == Event::Wheel, notches, m_sounds));
+        else if (spot->on)
             tellOthers(car, car.use(*spot->on, event == Event::Wheel, notches, m_camera, m_sounds));
         return;
     }
@@ -225,7 +229,7 @@ void Game::tellOthers(const Car& car, const std::optional<Car::Done>& done)
     const blur::NetSession* session = done && m_current->settings().together ? sessionToTell() : nullptr;
     const std::uint8_t number = session != nullptr ? blur::numberOf(car.handle()) : std::uint8_t{0};
     if (number != 0)
-        m_together.tell(blur::ownNumber(*session), {number, done->part, done->how, done->amount});
+        m_together.tell(blur::ownNumber(*session), {number, done->part, done->how, done->amount, done->clip});
 }
 
 /// What they have moved. It can be a car nobody here has ever sat in: that one gets to know its parts now.
@@ -235,7 +239,7 @@ void Game::hearOthers()
         const std::uint32_t handle = blur::vehicleWith(moving.car);
         const blur::Vehicle* vehicle = handle != 0 ? blur::vehicleOf(handle) : nullptr;
         if (vehicle != nullptr && vehicle->drawn != nullptr)
-            meet(handle, *vehicle).car->moveLike({moving.part, moving.how, moving.amount}, m_camera, m_sounds);
+            meet(handle, *vehicle).car->moveLike({moving.part, moving.how, moving.amount, moving.clip}, m_camera, m_sounds);
     }
 }
 
@@ -265,18 +269,32 @@ bool Game::onMessage(const blur::NetMessage& message, std::uint8_t kind, std::ui
 
 bool Game::ask(Request request)
 {
-    if (!positionOf(request.part))
-        return false;
-    const std::lock_guard lock(m_mutex);
-    m_requests.push_back(std::move(request));
-    return true;
+    const bool isThere = request.clip.empty() ? positionOf(request.part).has_value() : positionOf(request.clip).has_value();
+    if (isThere) {
+        const std::lock_guard lock(m_mutex);
+        m_requests.push_back(std::move(request));
+    }
+    return isThere;
 }
 
-bool Game::move(PartName part, const Opening& how, float amount) { return ask({Request::Kind::Move, part, how, amount, {}}); }
+bool Game::move(PartName part, const Opening& how, float amount) { return ask({Request::Kind::Move, part, how, amount, {}, {}}); }
 
-bool Game::use(PartName part, bool isWheel, float notches) { return ask({isWheel ? Request::Kind::Wheel : Request::Kind::Click, part, {}, notches, {}}); }
+bool Game::use(PartName part, bool isWheel, float notches) { return ask({isWheel ? Request::Kind::Wheel : Request::Kind::Click, part, {}, notches, {}, {}}); }
 
-bool Game::play(const std::string& sound, PartName part, float volume) { return ask({Request::Kind::Play, part, {}, volume, sound}); }
+bool Game::play(const std::string& sound, PartName part, float volume) { return ask({Request::Kind::Play, part, {}, volume, sound, {}}); }
+
+bool Game::animate(const std::string& clip, float amount, float seconds, const std::string& sound)
+{
+    return !clip.empty() && ask({Request::Kind::Animate, {}, {{}, seconds, {}}, amount, sound, clip});
+}
+
+std::optional<Car::Position> Game::positionOf(const std::string& clip) const
+{
+    const auto isSame = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+    const std::lock_guard lock(m_mutex);
+    const auto known = std::ranges::find_if(m_knownClips, [&](const auto& entry) { return std::ranges::equal(entry.first, clip, isSame); });
+    return known != m_knownClips.end() ? std::optional(known->second) : std::nullopt;
+}
 
 std::optional<Car::Position> Game::positionOf(PartName part) const
 {
@@ -296,6 +314,10 @@ void Game::answerScripts()
     }
     Car& car = carOfScripts();
     for (const Request& request : requests) {
+        if (request.kind == Request::Kind::Animate) {
+            tellOthers(car, car.animate(request.clip, request.amount, request.how.seconds, request.sound, m_sounds));
+            continue;
+        }
         const std::optional<Car::Moved> moved = car.partOf(request.part);
         if (!moved)
             continue;
@@ -316,6 +338,7 @@ void Game::tellScripts()
         for (int place = 0; place < blur::kPlaces; ++place)
             if (const blur::Part& part = car.drawn().parts[kind].places[place]; part.element != nullptr)
                 m_known.push_back({{kind, place}, car.positionOf(part), car.isDrawn(part)});
+    m_knownClips = car.clips();
     for (const Met& met : m_cars)
         for (const Car::Order& order : met.car->takeOrders())
             m_orders.push_back(order);
@@ -388,8 +411,8 @@ void Game::paint(const Picture& picture, const std::vector<Handle>& handles, con
         case Event::Wheel: bubble.button = Button::Wheel; break;
         default: break;
         }
-        if (active.opensPart() && trigger.listensTo(Event::Wheel))
-            bubble.amount = car.positionOf(*active.on->part).amount;
+        if (trigger.opensPart() && trigger.listensTo(Event::Wheel))
+            bubble.amount = car.positionOf(active).amount;
         scene.bubbles.push_back(std::move(bubble));
     }
     scene.pointer = m_pointer.pixel(picture);
@@ -421,7 +444,7 @@ void Game::trace(const Picture& picture, const std::vector<Handle>& handles, con
             const Vec3 way = handles[i].place - picture.camera.place, direction = picture.through(pointer);
             info("    \"{}\"{} {} on the picture at {:.0f} {:.0f}, {:.2f} m from the camera, {:.2f} m from the pointer, open {:.2f}", active.trigger->name,
                  spots[i] == m_at ? " with the pointer," : "", handles[i].isInSight ? "in sight," : "hidden,", pixel ? pixel->x : -1, pixel ? pixel->y : -1,
-                 length(way), length(way - direction * dot(way, direction)), active.on ? met.car->positionOf(*active.on->part).amount : 0);
+                 length(way), length(way - direction * dot(way, direction)), met.car->positionOf(active).amount);
         }
     }
 }

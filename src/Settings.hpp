@@ -31,15 +31,16 @@ Settings settingsFrom(const std::vector<std::string>& texts, const std::function
 /// "open 65", "slide 0 -0.3 0" or "loosen 65". Nothing when it is none of these.
 std::optional<Action> actionFrom(std::string_view text);
 
-/// Gives the content of a file that an add-on car brings along, or nothing.
+/// Gives the content of a file that an add-on car brings along, or nothing; and the names of all files in one of its folders.
 using OfAddOn = std::function<std::optional<std::string>(const std::string& file)>;
+using FolderOfAddOn = std::function<std::vector<std::string>(const std::string& folder)>;
 
 /// The sounds inside the plugin, by their names: "door open.wav".
 using BuiltIn = std::map<std::string, std::string_view>;
 
-/// The files with settings and sounds. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
-/// BlurTriggers.ini of its own and a folder "trigger sounds". The player can make a folder BlurTriggers next to the
-/// plugin, with settings for a single car, such as chiron.ini, and sounds that take the place of those in the plugin.
+/// The files with settings, sounds and clips. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
+/// BlurTriggers.ini of its own, a folder "audio" with sounds and a folder "animations" with clips. The player can make a folder BlurTriggers
+/// next to the plugin, with settings for a single car, such as chiron.ini, sounds that take the place of those in the plugin, and clips.
 class Files {
 public:
     Files(const std::filesystem::path& pluginFile, BuiltIn builtIn);
@@ -50,11 +51,13 @@ public:
 
     /// Reads the settings for a car: its names in the game, such as "bmw_m3e92_drift", the most exact one last, and what it
     /// brings along. Without a name: only what counts for all.
-    Settings load(const std::vector<std::string>& names, OfAddOn ofAddOn);
+    Settings load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn = {});
     /// Has anybody written to the settings next to the plugin since then?
     bool hasChanged() const;
     /// The content of a .wav file, for the car that was loaded. Nothing when there is none of this name.
     std::optional<std::string> sound(const std::string& name) const;
+    /// The clips there are for that car: name, in small letters, and content.
+    std::map<std::string, std::string> clips() const;
 
 private:
     std::filesystem::path m_settings, m_folder;
@@ -62,6 +65,7 @@ private:
     std::vector<std::filesystem::path> m_ofCar; ///< also those that aren't there: they may come
     std::vector<std::filesystem::file_time_type> m_written;
     OfAddOn m_ofAddOn;
+    FolderOfAddOn m_folderOfAddOn;
 };
 
 } // namespace triggers

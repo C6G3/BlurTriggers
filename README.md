@@ -22,8 +22,10 @@ alone, the pointer is gone.
 them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
 lasts.
 
-**With other players** in your local network, everybody who has this plugin, 0.3 or newer, sees and hears what the others open: on their own
-cars, and on yours when they ride along with you. Online only you see your doors open.
+**Some new cars can do more:** a roof that folds itself away, for example. Point at it and click, as with a door.
+
+**With other players** in your local network, everybody who has this plugin sees and hears what the others open: on their own
+cars, and on yours when they ride along with you. For that everybody should have 0.4 or newer. Online only you see your doors open.
 
 With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
 held, and sit in it: the doors open from inside, too. With its version 0.3 or newer you can also get out, walk around your car, and get
@@ -59,8 +61,8 @@ shall replace, for example `door open.wav`. The names are in the settings.
 **Something else than opening:** with [BlurScriptHook](https://github.com/C6G3/BlurScriptHook) 0.10 or newer, a trigger can run a
 function of one of your Lua scripts, and that can be anything.
 
-**New cars:** a car for [BlurAddOns](https://github.com/C6G3/BlurAddOns) 0.11 or newer can bring triggers and sounds of its own. They
-count for this car only, and what it doesn't say is as in every other car.
+**New cars:** a car for [BlurAddOns](https://github.com/C6G3/BlurAddOns) can bring triggers, sounds and movements of its own. They
+count for this car only, and what it doesn't say is as in every other car. Take BlurAddOns 0.14 or newer for that.
 
 ## Good to know
 
@@ -68,7 +70,7 @@ count for this car only, and what it doesn't say is as in every other car.
 - What a trigger does with a script happens on your own PC, except for the doors that the script opens. In a race online BlurScriptHook
   doesn't run scripts; your doors work there, but the plugin tells the other players nothing. The servers belong to others, who are strict
   about cheating, and nobody shall lose his account over a door.
-- All of this is tried with two players on a local network. If you play with more, please
+- Doors and lids are tried with two players on a local network. If you play with more, please
   [say how it went](https://github.com/C6G3/BlurTriggers/issues).
 - The game itself leaves out the side window next to the driver of your car, so there is nothing to click there.
 - In some cars a lid turns around a point a little beside its edge. That is where the game has its hinge; it never opens that wide
