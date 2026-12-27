@@ -27,7 +27,7 @@ GitHub builds every push in the same way. A tag such as `v0.1.0` makes a release
 - **Other players:** what somebody opens is told to the PCs of all others, through the game's own connection between them, and happens there
   as well: which car of the race, which part, how it goes and how far (`src/Together`). It is said a few times within some seconds, because a
   message may get lost, and every movement of a part has a number, so that the last one counts on all PCs. The game itself does nothing with
-  such messages, so nobody needs the plugin.
+  such messages, so nobody needs the plugin. Online nothing is told: the constant `kTellsOnline` in `src/Game.cpp`.
 - **Loose parts** are moved by the game's physics. The plugin can let go of a part and fasten it with the two functions the game
   has for that.
 - **The pointer:** Windows tells the game's window about every movement of the mouse, and the plugin reads along. From the camera

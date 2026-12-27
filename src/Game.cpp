@@ -15,6 +15,17 @@ using namespace std::chrono_literals;
 constexpr auto kReading = 500ms; ///< so often it looks whether the settings have changed
 constexpr auto kPause = 300ms;   ///< there are no pictures of the race for so long: the game pauses
 
+/// Races online go through the servers of others, who are strict about cheating, and nobody shall lose his account over a door. So there the
+/// other players are told nothing. It is made for online as well; should the people of those servers agree, this is the only thing to change.
+constexpr bool kTellsOnline = false;
+
+/// The session with those who can be told something, or null.
+const blur::NetSession* sessionToTell()
+{
+    const bool mayTell = kTellsOnline || !blur::isOnline();
+    return mayTell ? blur::netSession() : nullptr;
+}
+
 } // namespace
 
 Game::Game(const Files& files) : m_files(files) { info("{} triggers", m_files.load({}, {}).triggers.size()); }
@@ -211,7 +222,7 @@ void Game::use(Spot spot, Event event, float notches)
 /// The other players of a race see it, too, when they have the plugin.
 void Game::tellOthers(const Car& car, const std::optional<Car::Done>& done)
 {
-    const blur::NetSession* session = done && m_current->settings().together ? blur::netSession() : nullptr;
+    const blur::NetSession* session = done && m_current->settings().together ? sessionToTell() : nullptr;
     const std::uint8_t number = session != nullptr ? blur::numberOf(car.handle()) : std::uint8_t{0};
     if (number != 0)
         m_together.tell(blur::ownNumber(*session), {number, done->part, done->how, done->amount});
@@ -230,7 +241,7 @@ void Game::hearOthers()
 
 void Game::onNetwork(float seconds)
 {
-    const blur::NetSession* session = blur::netSession();
+    const blur::NetSession* session = sessionToTell();
     if (session == nullptr)
         return;
     m_together.step(seconds, [session](std::span<const std::byte> message) {
@@ -246,8 +257,8 @@ bool Game::onMessage(const blur::NetMessage& message, std::uint8_t kind, std::ui
 {
     if (kind != Together::kKind)
         return false;
-    const bool isInRace = m_current != nullptr && m_current->settings().together;
-    if (std::optional<Moving> moving = isInRace ? m_together.hear(sender, blur::contentOf(message)) : std::nullopt)
+    const bool listens = m_current != nullptr && m_current->settings().together && sessionToTell() != nullptr;
+    if (std::optional<Moving> moving = listens ? m_together.hear(sender, blur::contentOf(message)) : std::nullopt)
         m_heard.push_back(*std::move(moving));
     return true;
 }

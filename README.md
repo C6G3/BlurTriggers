@@ -22,8 +22,8 @@ alone, the pointer is gone.
 them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
 lasts.
 
-**With other players**, over your local network or online, everybody who has this plugin, 0.3 or newer, sees and hears what the others open:
-on their own cars, and on yours when they ride along with you.
+**With other players** in your local network, everybody who has this plugin, 0.3 or newer, sees and hears what the others open: on their own
+cars, and on yours when they ride along with you. Online only you see your doors open.
 
 With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
 held, and sit in it: the doors open from inside, too. With its version 0.3 or newer you can also get out, walk around your car, and get
@@ -66,8 +66,9 @@ count for this car only, and what it doesn't say is as in every other car.
 
 - Nobody else needs the plugin for a race with you. Players who don't have it see all doors shut.
 - What a trigger does with a script happens on your own PC, except for the doors that the script opens. In a race online BlurScriptHook
-  doesn't run scripts; the doors work there as well.
-- All of this is tried with two players on a local network. If you play with more, or online, please
+  doesn't run scripts; your doors work there, but the plugin tells the other players nothing. The servers belong to others, who are strict
+  about cheating, and nobody shall lose his account over a door.
+- All of this is tried with two players on a local network. If you play with more, please
   [say how it went](https://github.com/C6G3/BlurTriggers/issues).
 - The game itself leaves out the side window next to the driver of your car, so there is nothing to click there.
 - In some cars a lid turns around a point a little beside its edge. That is where the game has its hinge; it never opens that wide

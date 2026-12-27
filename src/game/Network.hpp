@@ -86,14 +86,23 @@ struct NetSession {
 };
 static_assert(offsetof(NetSession, players) == 0x18);
 
-/// The race's half of the network.
+/// The race's half of the network. That of a party begins in the same way.
 struct NetRace {
     std::byte unknown000[0x410];
     bool isRunning;   // 410
-    std::byte unknown411;
+    bool isOnline;    // 411  through servers, and not in the players' own network
     bool isInSession; // 412
 };
-static_assert(offsetof(NetRace, isRunning) == 0x410 && offsetof(NetRace, isInSession) == 0x412);
+static_assert(offsetof(NetRace, isRunning) == 0x410 && offsetof(NetRace, isOnline) == 0x411 && offsetof(NetRace, isInSession) == 0x412);
+
+/// The players have met through servers: for a race, or as a party before it.
+inline bool isOnline()
+{
+    const auto* race = *reinterpret_cast<const NetRace* const*>(address::kNetRace);
+    const auto* party = *reinterpret_cast<const NetRace* const*>(address::kNetParty);
+    const bool isRace = race != nullptr && race->isInSession && race->isOnline;
+    return *reinterpret_cast<const bool*>(address::kNetRunning) && (isRace || (party != nullptr && party->isOnline));
+}
 
 /// The session of this race, or null when nobody else is there.
 inline const NetSession* netSession()

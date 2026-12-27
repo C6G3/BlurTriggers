@@ -1,7 +1,7 @@
 #pragma once
 // Doors that several players open, in a race with others: what one of them moves is told to the PCs of all others, and moves there as well. It
-// goes through the game's own connection between them, in their own network as well as online. Whoever doesn't have the plugin doesn't notice
-// anything of it.
+// goes through the game's own connection between them, which is the same in their own network and online; but online nothing is told, see
+// kTellsOnline in Game.cpp. Whoever doesn't have the plugin doesn't notice anything of it.
 
 #include "Triggers.hpp"
 
