@@ -6,16 +6,17 @@
 ID_SETTINGS RCDATA "BlurTriggers.ini"
 
 // The usual sounds. DOOR_OPEN is called "door open.wav".
-DOOR_OPEN    WAVE "../sounds/door open.wav"
-DOOR_CLOSE   WAVE "../sounds/door close.wav"
-BONNET_OPEN  WAVE "../sounds/bonnet open.wav"
-BONNET_CLOSE WAVE "../sounds/bonnet close.wav"
-BOOT_OPEN    WAVE "../sounds/boot open.wav"
-BOOT_CLOSE   WAVE "../sounds/boot close.wav"
-WINDOW       WAVE "../sounds/window.wav"
-SMALL_MOTOR  WAVE "../sounds/small motor.wav"
-CLICK        WAVE "../sounds/click.wav"
-FAN          WAVE "../sounds/fan.wav"
+DOOR_OPEN      WAVE "../sounds/door open.wav"
+DOOR_CLOSE     WAVE "../sounds/door close.wav"
+BONNET_OPEN    WAVE "../sounds/bonnet open.wav"
+BONNET_CLOSE   WAVE "../sounds/bonnet close.wav"
+BOOT_OPEN      WAVE "../sounds/boot open.wav"
+BOOT_CLOSE     WAVE "../sounds/boot close.wav"
+WINDOW         WAVE "../sounds/window.wav"
+SMALL_MOTOR    WAVE "../sounds/small motor.wav"
+CLICK          WAVE "../sounds/click.wav"
+TACTILE_BUTTON WAVE "../sounds/tactile button.wav"
+FAN            WAVE "../sounds/fan.wav"
 
 // The licences that have to go along with the plugin, MinHook and the ASI loader. So the zip needs no folder for texts.
 LICENSE_OF_BLURTRIGGERS RCDATA "../LICENSE"

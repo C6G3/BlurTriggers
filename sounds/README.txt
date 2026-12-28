@@ -10,3 +10,6 @@ They are cut from recordings by Joseph SARDIN (https://bigsoundbank.com), who ha
   click                         Car door #1, number 0971
 
 The fan is no recording: tools/make_fan.py works it out.
+
+The separate tactile button recording was supplied for the local build. It is not one of the CC0 recordings above.
+Confirm its redistribution permission before publishing this recording or a binary containing it.
