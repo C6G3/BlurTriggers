@@ -71,11 +71,13 @@ int main(int count, char** words)
     for (int column = 0; column < 3; ++column) {
         const float x = 250.0f + static_cast<float>(column * kWidth / 3);
         for (int row = 0; row < 4; ++row)
-            scene.bubbles.push_back({{x, 150.0f + 110 * row}, 1, 1, false, kShown[row], 0, -1, "Open door", Button::Left, 0x28A8FF});
-        scene.bubbles.push_back({{x, 600}, 1, 1.3f, true, 1, 0, 0.4f, "Fold mirror", Button::Wheel, 0x28A8FF});
-        scene.bubbles.push_back({{x, 720}, 1, 0.72f, false, 1, 0, 1, "Close bonnet", Button::Left, 0xFF7A1C});
-        scene.bubbles.push_back({{x, 850}, 1, 1, false, 1, 1, -1, "Close boot", Button::Left, 0x28A8FF});
-        scene.bubbles.push_back({{x + 230, 850}, 0.5f, 1.3f, false, 1, 0, -1, "Volume", Button::Wheel, 0x28A8FF}); // on a steering wheel, say
+            scene.bubbles.push_back({{x, 150.0f + 110 * row}, 1, 1, false, kShown[row], 0, -1, 0x28A8FF, {{Button::Left, "Open door"}}});
+        scene.bubbles.push_back({{x, 600}, 1, 1.3f, true, 1, 0, 0.4f, 0x28A8FF, {{Button::Wheel, "Fold mirror"}}});
+        scene.bubbles.push_back({{x, 720}, 1, 0.72f, false, 1, 0, 1, 0xFF7A1C, {{Button::Left, "Close bonnet"}}});
+        scene.bubbles.push_back({{x, 850}, 1, 1, false, 1, 1, -1, 0x28A8FF, {{Button::Left, "Close boot"}}});
+        scene.bubbles.push_back({{x + 230, 850}, 0.5f, 1.3f, false, 1, 0, -1, 0x28A8FF, {{Button::Wheel, "Volume"}}}); // on a steering wheel, say
+        // A knob that is turned and pressed.
+        scene.bubbles.push_back({{x + 230, 720}, 0.7f, 1.3f, false, 1, 0, -1, 0x28A8FF, {{Button::Wheel, "21.5 \u00b0C"}, {Button::Left, "Recirculate"}}});
         scene.dots.push_back({{x - 60, 950}, 1, 1, 1, 0x28A8FF});
         scene.dots.push_back({{x + 60, 950}, 1, 0.72f, 0.5f, 0x28A8FF});
         scene.dots.push_back({{x + 160, 950}, 0.5f, 1.3f, 1, 0x28A8FF});

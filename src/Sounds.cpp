@@ -32,6 +32,9 @@ void set(IDirectSoundBuffer* buffer, Heard heard)
 {
     buffer->SetVolume(volumeOf(heard.volume));
     buffer->SetPan(sideOf(heard.side));
+    WAVEFORMATEX format{};
+    if (heard.pitch != 1 && SUCCEEDED(buffer->GetFormat(&format, sizeof(format), nullptr)))
+        buffer->SetFrequency(static_cast<DWORD>(std::clamp(static_cast<float>(format.nSamplesPerSec) * heard.pitch, float{DSBFREQUENCY_MIN}, float{DSBFREQUENCY_MAX})));
 }
 
 void release(IDirectSoundBuffer*& buffer)
@@ -110,7 +113,7 @@ IDirectSoundBuffer* Sounds::bufferFor(const Wave& wave)
     WAVEFORMATEX format = wave.format;
     DSBUFFERDESC about{};
     about.dwSize = sizeof(about);
-    about.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_STATIC;
+    about.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_CTRLFREQUENCY | DSBCAPS_STATIC;
     about.dwBufferBytes = static_cast<DWORD>(wave.samples.size());
     about.lpwfxFormat = &format;
     IDirectSoundBuffer* buffer = nullptr;

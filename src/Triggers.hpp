@@ -45,19 +45,27 @@ Opening usualOpening(PartName part, const std::optional<Action>& action = {});
 /// What the player can do at a trigger.
 enum class Event : unsigned { Left = 1, Right = 2, Middle = 4, Wheel = 8, Key = 16 };
 
+/// One thing that can be done at a trigger. The bubble shows it: its first button, and its text.
+struct Command {
+    std::string textShut, textOpen;
+    std::string script, function;      ///< what happens then: a function of a script, or without one a function of the plugin
+    std::vector<Event> buttons;        ///< what it listens to
+    int key = 0;                       ///< does the same as a click. A virtual key code of Windows
+
+    bool listensTo(Event event) const;
+    /// The function that is built in: the part opens and shuts, or the clip is played to its end and back. "Function=open"
+    bool opensPart() const { return script.empty() && function == "open"; }
+};
+
 /// A trigger, as the settings have it.
-struct Trigger {
+struct Trigger : Command {
     enum class View { Anywhere, Inside, Outside };
 
     std::string name;
     std::vector<std::string> cars;     ///< only in these, small letters. Empty: in all
     std::optional<PartName> part;      ///< what it sits on. Nothing: on the car itself
-    std::string textShut, textOpen;
-
-    std::string script, function;      ///< what happens then: a function of a script, or without one a function of the plugin
     std::string clip;                  ///< it is open when this clip has been played: "roof.cycle"
-    std::vector<Event> buttons;        ///< what it listens to. The first one is shown
-    int key = 0;                       ///< does the same as a click. A virtual key code of Windows
+    std::vector<Command> more;         ///< a knob, say, that is turned and pressed as well
 
     // Where it is. Nothing: Parts.cpp knows a good place.
     std::optional<Vec3> point;         ///< in the car
@@ -71,9 +79,8 @@ struct Trigger {
     float distance = 9;                ///< metres from the camera
     View view = View::Anywhere;
 
-    bool listensTo(Event event) const;
-    /// The function that is built in: the part opens and shuts, or the clip is played to its end and back. "Function=open"
-    bool opensPart() const { return script.empty() && function == "open"; }
+    /// What such an event does here, or null.
+    const Command* commandFor(Event event) const;
 };
 
 /// The picture that is being taken: from where, how wide, and how many pixels it has.

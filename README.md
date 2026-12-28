@@ -22,7 +22,10 @@ alone, the pointer is gone.
 them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
 lasts.
 
-**Some new cars can do more:** a roof that folds itself away, for example. Point at it and click, as with a door.
+**Some new cars can do more:** a roof that folds itself away, for example. Point at it and click, as with a door. Or knobs that you turn
+with the mouse wheel and press with a click: the bubble shows both. The fan of the climate blows as hard as you set it, and you hear it.
+
+**The steering wheel turns** with the driver's hands, in every car. In the game itself it stands still.
 
 **With other players** in your local network, everybody who has this plugin sees and hears what the others open: on their own
 cars, and on yours when they ride along with you. For that everybody should have 0.4 or newer. Online only you see your doors open.
@@ -53,7 +56,7 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 
 Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line is explained in there: how large and how fast the
 pointer is and how long it stays, the dots, how loud everything is, how long other cars stay ready after you have left them, whether
-other players see what you open, and for every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
+other players see what you open, whether the steering wheel turns, and for every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
 
 **Other sounds:** make a folder `[game folder]\scripts\BlurTriggers`, and put a `.wav` file into it that has the name of the one it
 shall replace, for example `door open.wav`. The names are in the settings.

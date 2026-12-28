@@ -76,8 +76,15 @@ Box cabinOf(blur::DrawnCar& car)
 /// Where the middle of a part is now, in the world.
 Vec3 middleOf(const blur::Part& part) { return part.shown.toWorld(part.element->seat.toLocal(boxOf(*part.element).middle())); }
 
-/// The same place, seen from something that sits in the car.
-Line seenFrom(const Frame& seat, const Line& line) { return {seat.toLocal(line.point), seat.axes.toLocal(line.direction)}; }
+/// The same way, seen from what the part hangs on: a way is known in the car, but the seat of a part in its parent.
+Way seenFromParent(const blur::Part& part, Way way)
+{
+    const Frame seat = part.parent != nullptr && part.parent->element != nullptr ? part.parent->element->seat : Frame{};
+    if (way.hinge)
+        way.hinge = Line{seat.toLocal(way.hinge->point), seat.axes.toLocal(way.hinge->direction)};
+    way.slide = seat.axes.toLocal(way.slide);
+    return way;
+}
 
 /// Its names in the game, the most exact one last: Dodge_ViperACR_Stock, and more exactly Dodge_ViperACR_Legend_III.
 std::vector<std::string> namesOf(const blur::CarRecord* record)
@@ -305,11 +312,69 @@ void Car::play(const std::string& sound, const blur::Part& part, float volume, c
     sounds.play(soundOf(sound), heardFrom(camera, middleOf(part), m_settings.volume * volume));
 }
 
+void Car::keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, Sounds& sounds)
+{
+    const std::string name = lowered(sound);
+    if (volume <= 0 && !m_humming.contains(name))
+        return;
+    prepare(name, sounds);
+    Humming& humming = m_humming.try_emplace(name, Humming{.pitch = pitch}).first->second;
+    humming.part = &part;
+    humming.wantedVolume = std::clamp(volume, 0.0f, 1.0f);
+    humming.wantedPitch = std::clamp(pitch, 0.25f, 4.0f);
+}
+
+void Car::hum(float seconds, const Frame& camera, Sounds& sounds)
+{
+    constexpr float kSoftly = 0.25f, kGone = 0.004f, kThroughGlass = 0.2f;
+    if (seconds <= 0) // the race stands still, and so does this
+        return;
+    const float share = 1 - std::exp(-seconds / kSoftly), walls = isInCabin(m_drawn->frame.toLocal(camera.place)) ? 1 : kThroughGlass;
+    std::erase_if(m_humming, [&](auto& entry) {
+        auto& [sound, humming] = entry;
+        humming.volume += (humming.wantedVolume - humming.volume) * share;
+        humming.pitch += (humming.wantedPitch - humming.pitch) * share;
+        if (humming.wantedVolume == 0 && humming.volume < kGone)
+            return true;
+        Heard heard = heardFrom(camera, middleOf(*humming.part), m_settings.volume * humming.volume * walls);
+        heard.pitch = humming.pitch;
+        sounds.keepPlaying(&humming, soundOf(sound), heard);
+        return false;
+    });
+}
+
+void Car::hold(const Moved& moved, const Held& how)
+{
+    Way& way = m_held.try_emplace(moved.part, Way{moved.hinge, 0, {}}).first->second;
+    way.degrees = how.degrees.value_or(way.degrees);
+    way.slide = how.shift.value_or(way.slide);
+    if (how.line)
+        way.hinge = how.line;
+}
+
+void Car::label(const std::string& trigger, std::vector<std::string> texts)
+{
+    if (texts.empty())
+        m_labels.erase(lowered(trigger));
+    else
+        m_labels[lowered(trigger)] = std::move(texts);
+}
+
+std::string Car::textOf(const Active& active, std::size_t command) const
+{
+    const auto known = m_labels.find(lowered(active.trigger->name));
+    if (known != m_labels.end() && command < known->second.size() && !known->second[command].empty())
+        return known->second[command];
+    const Command& own = command == 0 ? *active.trigger : active.trigger->more[command - 1];
+    return isOpen(active) ? own.textOpen : own.textShut;
+}
+
 void Car::moveParts(float seconds, const Frame& camera, Sounds& sounds)
 {
     forgetWhatTheGameHasMoved();
     moveGoing(seconds, camera, sounds);
     moveClips(seconds, camera, sounds);
+    hum(seconds, camera, sounds);
 
     // Everything that moves a part adds to where it sits when it is shut.
     std::map<blur::Part*, Frame, std::less<>> seats;
@@ -318,14 +383,15 @@ void Car::moveParts(float seconds, const Frame& camera, Sounds& sounds)
         return seats.try_emplace(&part, known->second.shut).first->second;
     };
     for (const auto& [part, going] : m_going) {
-        // The way is known in the car, the seat in what the part hangs on.
-        const Frame parent = part->parent != nullptr && part->parent->element != nullptr ? part->parent->element->seat : Frame{};
-        Way way = going.way;
-        if (way.hinge)
-            way.hinge = seenFrom(parent, *way.hinge);
-        way.slide = parent.axes.toLocal(way.slide);
+        const Way way = seenFromParent(*part, going.way);
         Frame& seat = seatOf(*part);
         seat = way.moved(seat, going.motion.amount());
+    }
+    for (const auto& [part, how] : m_held) {
+        if (part->isLoose || part->isGone)
+            continue;
+        Frame& seat = seatOf(*part);
+        seat = seenFromParent(*part, how).moved(seat, 1);
     }
     for (const auto& [name, playing] : m_clips) {
         if (playing.isAtBeginning())
@@ -399,7 +465,7 @@ void Car::readClips()
             const std::vector<Clip::Track>& tracks = playing.clip.tracks();
             std::string others;
             for (std::size_t i = 0; i < tracks.size(); ++i) {
-                const std::optional<PartName> part = partNamed(tracks[i].part());
+                const std::optional<PartName> part = partCalled(tracks[i].part());
                 blur::Part* moved = part ? partIn(*m_drawn, *part) : nullptr;
                 if (moved != nullptr && tracks[i].moves())
                     playing.moves.push_back({moved, i});

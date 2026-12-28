@@ -15,6 +15,7 @@ BOOT_CLOSE   WAVE "../sounds/boot close.wav"
 WINDOW       WAVE "../sounds/window.wav"
 SMALL_MOTOR  WAVE "../sounds/small motor.wav"
 CLICK        WAVE "../sounds/click.wav"
+FAN          WAVE "../sounds/fan.wav"
 
 // The licences that have to go along with the plugin, MinHook and the ASI loader. So the zip needs no folder for texts.
 LICENSE_OF_BLURTRIGGERS RCDATA "../LICENSE"

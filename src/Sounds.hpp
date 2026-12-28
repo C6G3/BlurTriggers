@@ -31,6 +31,7 @@ std::optional<Wave> waveFrom(std::string_view file);
 struct Heard {
     float volume = 1; ///< 0 to 1
     float side = 0;   ///< -1 (left) to 1 (right)
+    float pitch = 1;  ///< 2 is an octave higher
 };
 
 /// `volume` is that of a sound which is near.

@@ -8,3 +8,5 @@ They are cut from recordings by Joseph SARDIN (https://bigsoundbank.com), who ha
   window                        Electric car window, opening #2, number 1504
   small motor                   Electric car window, opening #1, number 1502
   click                         Car door #1, number 0971
+
+The fan is no recording: tools/make_fan.py works it out.

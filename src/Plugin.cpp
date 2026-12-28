@@ -1,6 +1,7 @@
 // BlurTriggers.asi: a plugin for Blur (2010, PC) that lets one open doors and lids with the mouse, and click what else has a
 // trigger. An .asi file is an ordinary DLL; the ASI loader (dinput8.dll) loads it into the game and calls InitializeASI().
 
+#include "AddOn.hpp"
 #include "Game.hpp"
 #include "GameCheck.hpp"
 #include "Guard.hpp"
@@ -11,12 +12,16 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -141,7 +146,7 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersMove(const char* part, 
 {
     int answer = 0;
     carefully("A script", [&] {
-        const std::optional<triggers::PartName> name = triggers::partNamed(part);
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
         const std::optional<triggers::Action> wanted = *action != 0 ? triggers::actionFrom(action) : triggers::Action{};
         if (!name || !wanted) {
             answer = -1;
@@ -163,7 +168,7 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersUse(const char* part, i
 {
     int answer = 0;
     carefully("A script", [&] {
-        const std::optional<triggers::PartName> name = triggers::partNamed(part);
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
         answer = name ? g_game->use(*name, isWheel != 0, notches) : -1;
     });
     return answer;
@@ -174,7 +179,7 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersPosition(const char* pa
 {
     int answer = 0;
     carefully("A script", [&] {
-        const std::optional<triggers::PartName> name = triggers::partNamed(part);
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
         const auto position = name ? g_game->positionOf(*name) : std::nullopt;
         answer = !name ? -1 : position ? 1 : 0;
         *amount = position ? position->amount : 0;
@@ -205,13 +210,79 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersAnimation(const char* c
     return answer;
 }
 
+/// Holds a part of the car the player sits in: turned by so many degrees around a line (a point in the car and a direction), and moved by `shift`
+/// (metres to the right, up, forward) from where it sits otherwise. What is null stays as it was said last; at first the line is that of its
+/// hinge. It stays so until the next call. The steering wheel turns by itself, unless BlurTriggers.ini says otherwise.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersHold(const char* part, const float* degrees, const float* line, const float* shift)
+{
+    int answer = 0;
+    carefully("A script", [&] {
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
+        triggers::Car::Held how;
+        if (degrees != nullptr)
+            how.degrees = *degrees;
+        if (line != nullptr)
+            how.line = triggers::Line{{line[0], line[1], line[2]}, {line[3], line[4], line[5]}};
+        if (shift != nullptr)
+            how.shift = triggers::Vec3{shift[0], shift[1], shift[2]};
+        answer = name ? g_game->hold(*name, how) : -1;
+    });
+    return answer;
+}
+
+/// What the bubble of a trigger says from now on, in the car the player sits in: a text for each of its commands, with a line break in between. An
+/// empty one, or null: what BlurTriggers.ini says.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersLabel(const char* trigger, const char* texts)
+{
+    int answer = 0;
+    carefully("A script", [&] {
+        std::vector<std::string> lines;
+        for (std::string_view rest(texts != nullptr ? texts : ""); !rest.empty();) {
+            const std::size_t end = std::min(rest.find('\n'), rest.size());
+            lines.emplace_back(rest.substr(0, end));
+            rest.remove_prefix(std::min(end + 1, rest.size()));
+        }
+        answer = g_game->label(trigger, std::move(lines)) ? 1 : 0;
+    });
+    return answer;
+}
+
+/// What the car the player sits in does now, as many numbers as there is room for: speed (m/s), revs, the most of them, gear, throttle, brake,
+/// steering, how far the driver's hands have turned (degrees), engine, lights, high beam, handbrake, on the ground (1 or 0 each), g to the right,
+/// up and forward, seconds. Returns how many there are; 0 when there is no car now.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersNumbers(float* numbers, int room)
+{
+    int answer = 0;
+    carefully("A script", [&] {
+        const std::optional<triggers::Game::Numbers> now = g_game->numbers();
+        if (!now)
+            return;
+        constexpr int kCount = sizeof(*now) / sizeof(float);
+        std::memcpy(numbers, &*now, static_cast<std::size_t>(std::clamp(room, 0, kCount)) * sizeof(float));
+        answer = kCount;
+    });
+    return answer;
+}
+
 /// `sound` is the name of a .wav file. It comes from where the part is.
 extern "C" __declspec(dllexport) int __cdecl BlurTriggersSound(const char* sound, const char* part, float volume)
 {
     int answer = 0;
     carefully("A script", [&] {
-        const std::optional<triggers::PartName> name = triggers::partNamed(part);
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
         answer = name ? g_game->play(sound, *name, volume) : -1;
+    });
+    return answer;
+}
+
+/// The same sound again and again, without a gap: a fan, say. In the car the player sits in, until the next call for the same file. `volume` 0 ends
+/// it, `pitch` 2 is an octave higher. Every change comes softly, and from outside the car one hardly hears it.
+extern "C" __declspec(dllexport) int __cdecl BlurTriggersLoop(const char* sound, const char* part, float volume, float pitch)
+{
+    int answer = 0;
+    carefully("A script", [&] {
+        const std::optional<triggers::PartName> name = triggers::partCalled(part);
+        answer = name ? g_game->keepSounding(sound, *name, volume, pitch) : -1;
     });
     return answer;
 }

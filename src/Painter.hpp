@@ -28,9 +28,12 @@ struct Scene {
         float shown = 0;        ///< 0 to 1
         float pressed = 0;      ///< 1 right after a click, then less and less
         float amount = -1;      ///< how far the part is open, 0 to 1. Less than 0: there is nothing to show
-        std::string text;       ///< UTF-8
-        Button button = Button::Left;
         std::uint32_t colour = 0;
+        struct Row {
+            Button button;
+            std::string text;   ///< UTF-8
+        };
+        std::vector<Row> rows;  ///< what can be done here. The first one stands on the line, the others below it
     };
     struct Dot {
         Picture::Pixel point;

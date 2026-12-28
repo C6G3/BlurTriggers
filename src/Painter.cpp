@@ -244,11 +244,13 @@ void Painter::drawBubble(const Scene::Bubble& bubble, float unit)
     const float point = eased(0, 0.3f, bubble.shown), up = eased(0.05f, 0.45f, bubble.shown), across = eased(0.35f, 0.8f, bubble.shown);
     const float text = eased(0.45f, 1, bubble.shown);
     const Texture& lineTexture = textureOf(std::string(kLine), &makeSign, bubble.colour, made);
-    const Texture& textTexture = textureOf(std::string(1, static_cast<char>('a' + static_cast<int>(bubble.button))) + bubble.text, &makeBubble, bubble.colour, made);
     const Texture& pointTexture = textureOf(std::string(kPoint), &makeSign, bubble.colour, made);
-
-    const Drawing& sign = textTexture.drawing;
-    const float wide = (sign.right - sign.left) * scale;
+    std::vector<const Texture*> rows;
+    float wide = 0;
+    for (const auto& [button, words] : bubble.rows) {
+        rows.push_back(&textureOf(std::string(1, static_cast<char>('a' + static_cast<int>(button))) + words, &makeBubble, bubble.colour, made));
+        wide = std::max(wide, (rows.back()->drawing.right - rows.back()->drawing.left) * scale);
+    }
     const Picture::Pixel elbow{bubble.point.x + way * 34 * step, bubble.point.y - 50 * step};
     const Picture::Pixel from{bubble.point.x + way * 5 * step, bubble.point.y - 7.3f * step}; // at the edge of the ring
     line(lineTexture, from, {from.x + (elbow.x - from.x) * up, from.y + (elbow.y - from.y) * up}, scale, point, point);
@@ -265,9 +267,17 @@ void Painter::drawBubble(const Scene::Bubble& bubble, float unit)
     const float half = static_cast<float>(pointTexture.drawing.width) / 2 * scale * (0.5f + 0.5f * point);
     sprite(pointTexture, bubble.point.x - half, bubble.point.y - half, scale * (0.5f + 0.5f * point), point, bubble.pressed);
 
-    const float left = bubble.toTheLeft ? elbow.x - 3 * step - wide : elbow.x + 3 * step;
-    const float top = elbow.y - 8 * step - (sign.bottom - sign.top) * scale + (1 - text) * 7 * step;
-    sprite(textTexture, left - sign.left * scale, top - sign.top * scale, scale, text, 0.6f * bubble.pressed);
+    float below = elbow.y + 8 * step;
+    for (const Texture* const row : rows) {
+        const Drawing& sign = row->drawing;
+        const float width = (sign.right - sign.left) * scale, height = (sign.bottom - sign.top) * scale;
+        const float left = bubble.toTheLeft ? elbow.x - 3 * step - width : elbow.x + 3 * step;
+        const bool isFirst = row == rows.front();
+        const float top = isFirst ? elbow.y - 8 * step - height + (1 - text) * 7 * step : below - (1 - text) * 7 * step;
+        sprite(*row, left - sign.left * scale, top - sign.top * scale, scale, text, 0.6f * bubble.pressed);
+        if (!isFirst)
+            below += height + 5 * step;
+    }
 }
 
 const Painter::Texture& Painter::textureOf(const std::string& name, Drawing (*make)(const std::string&, std::uint32_t, float), std::uint32_t colour, float scale)

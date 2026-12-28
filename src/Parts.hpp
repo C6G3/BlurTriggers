@@ -19,11 +19,16 @@ struct PartName {
 };
 
 /// The kinds of parts that the plugin treats in their own way.
-enum Kind : int { kBonnet = 9, kBoot = 10, kDoor = 11, kMirror = 14, kWindow = 22 };
+enum Kind : int { kBonnet = 9, kBoot = 10, kDoor = 11, kMirror = 14, kPaddle = 20, kWindow = 22 };
 
 /// Reads "Door Left", and "e_door_left" as it is called in the 3D models. Upper and lower case are the same.
 std::optional<PartName> partNamed(std::string_view text);
 std::string nameOf(PartName part);
+
+/// Parts can have names the game doesn't know, "Engine Block". They sit where the game would have a fourth gear lever: from this place on.
+inline constexpr int kFirstOwnPlace = 7;
+/// ... and are called so from now on.
+void callIt(PartName part, std::string_view name);
 
 /// The names a part can have in different cars, the likely one first: some say "front left" where others say "left".
 std::vector<PartName> otherNames(PartName part);

@@ -13,6 +13,7 @@
 #include "game/Cars.hpp"
 #include "game/Network.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -32,7 +33,7 @@ public:
     void onCameras(const blur::Cameras& cameras, float seconds);
 
     /// The game gets a car ready for the next picture.
-    void onReadyCar(const blur::DrawnCar* car);
+    void onReadyCar(blur::DrawnCar* car);
 
     void onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -54,10 +55,31 @@ public:
     bool use(PartName part, bool isWheel, float notches);
     /// Plays a sound from where the part is.
     bool play(const std::string& sound, PartName part, float volume);
+    /// Lets a sound go on from where a part is, in the car the player sits in: Car::keepSounding().
+    bool keepSounding(const std::string& sound, PartName part, float volume, float pitch);
     /// How far a part is open, and where it is going: 0 to 1.
     std::optional<Car::Position> positionOf(PartName part) const;
 
     // The same for a clip of the car. They say whether it has this one.
+
+    /// Holds a part of the car the player sits in: Car::hold(). In the next picture, and until something else is said.
+    bool hold(PartName part, const Car::Held& how);
+
+    /// What the bubble of one of its triggers says: Car::label(). It says whether there is a car now.
+    bool label(const std::string& trigger, std::vector<std::string> texts);
+
+    /// What the car the player sits in does now, for scripts.
+    struct Numbers {
+        float speed = 0;    ///< metres per second
+        float revs = 0, revLimit = 0;
+        float gear = 0;     ///< -1 is reverse
+        float throttle = 0, brake = 0, steering = 0;
+        float hands = 0;    ///< how far the driver has turned the steering wheel, in degrees, to the right
+        float isEngineOn = 0, hasLights = 0, hasHighBeam = 0, isHandbrakeOn = 0, isOnTheGround = 0;
+        Vec3 acceleration;  ///< in g: to the right, up, forward
+        float seconds = 0;  ///< of the game, since the race began here: they pass slower in slow motion
+    };
+    std::optional<Numbers> numbers() const;
 
     /// Plays it up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it, 0: as long as it is. The sound is heard for as long.
     bool animate(const std::string& clip, float amount, float seconds, const std::string& sound);
@@ -88,7 +110,8 @@ private:
     void forgetTriggersOf(const Car& car);
     Spot findAt(const std::vector<Handle>& handles, const std::vector<Spot>& spots, const Picture& picture);
     void listen(const Input::News& news, const Picture& picture);
-    void use(Spot spot, Event event, float notches);
+    void use(Spot spot, const Command* command, Event event, float notches);
+    void readNumbers(const blur::DrawnCar& car, float seconds);
     Car& carOfScripts() { return m_asked != nullptr ? *m_asked : *m_current; }
     void tellOthers(const Car& car, const std::optional<Car::Done>& done);
     void hearOthers();
@@ -117,14 +140,19 @@ private:
 
     /// What a script wants.
     struct Request {
-        enum class Kind { Move, Click, Wheel, Play, Animate } kind;
+        enum class Kind { Move, Click, Wheel, Play, KeepSounding, Animate, Hold, Label } kind;
         PartName part;
         Opening how;
         float amount; ///< how far, how many notches, or how loud
         std::string sound;
         std::string clip;
+        Car::Held held{};
+        std::string trigger{};
+        std::vector<std::string> texts{};
+        float pitch = 1;
     };
     bool ask(Request request);
+    bool isHere(PartName part) const;
     struct Known {
         PartName name;
         Car::Position position;
@@ -135,6 +163,10 @@ private:
     std::vector<Request> m_requests;
     std::vector<Known> m_known; ///< the parts of the car that scripts mean
     std::vector<std::pair<std::string, Car::Position>> m_knownClips; ///< and its clips
+    std::vector<PartName> m_knownHere; ///< the parts of the one he sits in
+    std::optional<Numbers> m_numbers;
+    Vec3 m_velocity;                   ///< in the picture before
+    std::atomic<bool> m_turnsWheels = true;
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point m_lastPicture{};

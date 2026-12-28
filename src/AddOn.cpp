@@ -38,4 +38,20 @@ std::vector<std::string> folderOfAddOn(std::uint32_t car, const std::string& fol
     return names;
 }
 
+std::optional<PartName> partCalled(std::string_view text)
+{
+    if (const std::optional<PartName> part = partNamed(text))
+        return part;
+    using Numbers = int(__cdecl*)(const char* name);
+    const HMODULE plugin = GetModuleHandleW(L"BlurAddOns.asi");
+    const auto numbersOf = plugin != nullptr ? reinterpret_cast<Numbers>(GetProcAddress(plugin, "BlurAddOnsPart")) : nullptr;
+    const std::string name(text);
+    const int numbers = numbersOf != nullptr ? numbersOf(name.c_str()) : -1;
+    if (numbers < 0)
+        return std::nullopt;
+    const PartName part{numbers / 256, numbers % 256};
+    callIt(part, name);
+    return part;
+}
+
 } // namespace triggers

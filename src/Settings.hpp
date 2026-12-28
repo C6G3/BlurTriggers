@@ -19,6 +19,7 @@ struct Settings {
     float volume = 0.8f;
     float staysAwake = 60; ///< seconds: so long one can still use the triggers of a car one has left, when it isn't one's own
     bool together = true;  ///< in a race with others in one network they see and hear what this player opens, and he what they do
+    bool steeringWheel = true; ///< it turns with the driver's hands, in every car
     bool trace = false; ///< writes the parts of a car to the log, and now and then where everything is
     std::vector<Trigger> triggers;
 };

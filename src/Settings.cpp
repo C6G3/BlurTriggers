@@ -1,5 +1,6 @@
 #include "Settings.hpp"
 
+#include "AddOn.hpp"
 #include "Keys.hpp"
 #include "Log.hpp"
 
@@ -188,7 +189,7 @@ private:
     std::vector<std::string> m_known;
 };
 
-std::optional<PartName> partFrom(std::string_view text) { return partNamed(text); }
+std::optional<PartName> partFrom(std::string_view text) { return partCalled(text); }
 
 std::optional<Trigger::View> viewFrom(std::string_view text)
 {
@@ -216,17 +217,43 @@ std::optional<std::vector<Event>> buttonsFrom(std::string_view text)
     return buttons;
 }
 
-/// What is wrong with the function of a trigger. Whether a script really has it shows when it is used.
-std::string wrongWith(const Trigger& trigger)
+/// What is wrong with the function of a command. Whether a script really has it shows when it is used.
+std::string wrongWith(const Trigger& trigger, const Command& command)
 {
-    if (trigger.function.empty())
+    if (command.function.empty())
         return "it does nothing, because it names no function (Function=)";
-    if (!trigger.script.empty())
+    if (!command.script.empty())
         return "";
-    if (!trigger.opensPart())
-        return std::format("the plugin has no function {}, only \"open\". For one of a script it needs the line Script=, too", trigger.function);
+    if (!command.opensPart())
+        return std::format("the plugin has no function {}, only \"open\". For one of a script it needs the line Script=, too", command.function);
     const bool isPart = trigger.part && !isInTheCabin(*trigger.part);
     return isPart || !trigger.clip.empty() ? "" : "Function=open needs a part that can be opened (Part=), or a clip (Clip=)";
+}
+
+std::string wrongWith(const Trigger& trigger)
+{
+    std::string wrong = wrongWith(trigger, trigger);
+    for (const Command& command : trigger.more)
+        wrong = wrong.empty() ? wrongWith(trigger, command) : wrong;
+    return wrong;
+}
+
+/// "Open | Close": what it says while the part is shut, and while it is open.
+void readText(std::string_view words, Command& command)
+{
+    command.textShut = takeUntil(words, '|');
+    command.textOpen = words.empty() ? command.textShut : std::string(trimmed(words));
+}
+
+/// What happens, and what makes it happen. `number` stands behind each key: "", "2" or "3". What isn't there stays as it is.
+void readCommand(Reader& reader, const std::string& number, Command& command)
+{
+    if (const std::string* script = reader.find("script" + number))
+        command.script = *script;
+    if (const std::string* function = reader.find("function" + number))
+        command.function = function->ends_with("()") ? function->substr(0, function->size() - 2) : *function;
+    reader.read("button" + number, command.buttons, &buttonsFrom);
+    reader.read("key" + number, command.key, &keyFrom);
 }
 
 Trigger triggerFrom(Reader& reader, std::string_view name)
@@ -235,21 +262,23 @@ Trigger triggerFrom(Reader& reader, std::string_view name)
     trigger.name = name;
     reader.read("part", trigger.part, &partFrom);
     const std::string* text = reader.find("text");
-    std::string_view words = text != nullptr ? std::string_view(*text) : name;
-    trigger.textShut = takeUntil(words, '|');
-    trigger.textOpen = words.empty() ? trigger.textShut : std::string(trimmed(words));
-
-    if (const std::string* script = reader.find("script"))
-        trigger.script = *script;
-    if (const std::string* function = reader.find("function"))
-        trigger.function = function->ends_with("()") ? function->substr(0, function->size() - 2) : *function;
+    readText(text != nullptr ? std::string_view(*text) : name, trigger);
     if (const std::string* clip = reader.find("clip"))
         trigger.clip = lowered(*clip);
-    trigger.buttons = {Event::Left};
-    if (trigger.opensPart()) // the wheel does it bit by bit
-        trigger.buttons.push_back(Event::Wheel);
-    reader.read("button", trigger.buttons, &buttonsFrom);
-    reader.read("key", trigger.key, &keyFrom);
+    readCommand(reader, "", trigger);
+    if (trigger.buttons.empty()) {
+        trigger.buttons = {Event::Left};
+        if (trigger.opensPart()) // the wheel does it bit by bit
+            trigger.buttons.push_back(Event::Wheel);
+    }
+    for (const std::string number : {"2", "3"}) // Text2=, Button2=: something else that can be done here
+        if (const std::string* another = reader.find("text" + number)) {
+            Command command{.script = trigger.script, .function = trigger.function};
+            readText(*another, command);
+            readCommand(reader, number, command);
+            if (!command.buttons.empty() || command.key != 0)
+                trigger.more.push_back(std::move(command));
+        }
 
     reader.read("point", trigger.point, &placeFrom);
     reader.read("pointinside", trigger.pointInside, &placeFrom);
@@ -312,6 +341,7 @@ Settings settingsFrom(const std::vector<std::string>& texts, const std::function
             reader.read("volume", settings.volume, 0, 1);
             reader.read("stayawake", settings.staysAwake, 0, 3600);
             reader.read("together", settings.together);
+            reader.read("steeringwheel", settings.steeringWheel);
             reader.read("trace", settings.trace);
         }
         else if (kind == "trigger") {

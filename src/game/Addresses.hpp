@@ -12,8 +12,13 @@ inline constexpr std::uintptr_t kShowCameras = 0x00409710;
 /// The car behind the number that a camera keeps (pointer to the number, cdecl), or null.
 inline constexpr std::uintptr_t kVehicle = 0x00410080;
 
-/// Here stands the address of the object that has the race in it, see ownVehicle().
+/// Here stands the address of the object that has the race in it, see ownVehicle(). It knows how fast time goes there, too: the slow motion
+/// after a wreck is less than 1.
 inline constexpr std::uintptr_t kClock = 0x011AA04C;
+inline constexpr std::uintptr_t kSpeedInClock = 0xCB0;
+
+/// Here stands the address of the list of all drivers, see driverOf().
+inline constexpr std::uintptr_t kDrivers = 0x01132CD4;
 
 /// The list of all cars, and a function that finds one by its number (list in ECX), or null.
 inline constexpr std::uintptr_t kCarList = 0x01222130;

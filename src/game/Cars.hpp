@@ -50,14 +50,35 @@ struct PartsOfKind {
 };
 static_assert(sizeof(PartsOfKind) == 0x1844);
 
-/// What is drawn of a car.
+/// What is drawn of a car. The game fills in the numbers whenever its physics have moved the car (0x0044A630).
 struct DrawnCar {
     std::byte unknown000[0x50];
     Frame frame;               // 050
-    std::byte unknown080[0x128];
+    std::byte unknown080[0x18];
+    Vec3 velocity;             // 098  metres per second, in the world
+    std::byte unknown0A4[0x24];
+    std::int8_t gear;          // 0C8  -1 is reverse
+    std::byte unknown0C9[3];
+    float revs;                // 0CC  per minute
+    float revLimit;            // 0D0
+    float throttle;            // 0D4  0 to 1
+    float brake;               // 0D8
+    float milesPerHour;        // 0DC
+    float speed;               // 0E0  metres per second
+    float steering;            // 0E4
+    bool isHandbrakeOn;        // 0E8
+    std::byte unknown0E9[3];
+    bool hasLowBeam;           // 0EC
+    std::byte unknown0ED[3];
+    bool hasTailLights;        // 0F0
+    std::byte unknown0F1;
+    bool hasHighBeam;          // 0F2
+    bool isOnTheGround;        // 0F3  with all wheels
+    std::byte unknown0F4[0xB4];
     PartsOfKind parts[kKinds]; // 1A8
 };
-static_assert(offsetof(DrawnCar, frame) == 0x50 && offsetof(DrawnCar, parts) == 0x1A8);
+static_assert(offsetof(DrawnCar, frame) == 0x50 && offsetof(DrawnCar, velocity) == 0x98 && offsetof(DrawnCar, gear) == 0xC8);
+static_assert(offsetof(DrawnCar, steering) == 0xE4 && offsetof(DrawnCar, isOnTheGround) == 0xF3 && offsetof(DrawnCar, parts) == 0x1A8);
 
 /// A car on the track.
 struct Vehicle {
@@ -116,10 +137,52 @@ struct CarRecord {
     const char* name;    // 010  of its 3D model: Dodge_ViperACR_Legend_III
     std::byte unknown014[0x38];
     Reference hinges;    // 04C
-    std::byte unknown054[0x224];
+    std::byte unknown054[0x15C];
+    Vec3 driver;         // 1B0  where the driver's figure stands in the car
+    Vec3 steeringWheel;  // 1BC  the middle of the steering wheel, seen from there
+    float wheelTilt;     // 1C8  how far it leans to the front, in degrees. 0: it stands upright
+    std::byte unknown1CC[0xAC];
     const char* picture; // 278  in the menus: Dodge_ViperACR_Stock. The special cars have that of the usual one
 };
 static_assert(offsetof(CarRecord, name) == 0x10 && offsetof(CarRecord, hinges) == 0x4C && offsetof(CarRecord, picture) == 0x278);
+static_assert(offsetof(CarRecord, driver) == 0x1B0 && offsetof(CarRecord, wheelTilt) == 0x1C8);
+
+/// The figure that sits in a car. It moves its hands on the steering wheel by itself; the wheel the makers have left as it is.
+struct Driver {
+    std::byte unknown000[0x20];
+    Reference record; // 020  CarRecord: of the car it was made for
+    std::byte unknown028[0xD10];
+    const Frame* car; // D38  the place of the car it sits in, or null
+    std::byte unknownD3C[0x54];
+    float turned;     // D90  how far its hands have turned the wheel, to the right, in radians
+};
+static_assert(offsetof(Driver, record) == 0x20 && offsetof(Driver, car) == 0xD38 && offsetof(Driver, turned) == 0xD90);
+
+/// The one in this car, or null.
+inline const Driver* driverOf(const DrawnCar& car)
+{
+    struct Drivers {
+        std::byte unknown00[0x10];
+        const Driver* const* list; // 10  with holes
+        std::byte unknown14[4];
+        std::uint32_t count;       // 18
+    };
+    static_assert(offsetof(Drivers, count) == 0x18);
+    constexpr std::uint32_t kMost = 64;
+    const auto* drivers = *reinterpret_cast<const Drivers* const*>(address::kDrivers);
+    for (std::uint32_t i = 0; drivers != nullptr && drivers->list != nullptr && i < std::min(drivers->count, kMost); ++i)
+        if (const Driver* driver = drivers->list[i]; driver != nullptr && driver->car == &car.frame)
+            return driver;
+    return nullptr;
+}
+
+/// How fast time goes for the cars. The cameras get real seconds.
+inline float speedOfTime()
+{
+    const auto game = *reinterpret_cast<const std::uintptr_t*>(address::kClock);
+    const float speed = game != 0 ? *reinterpret_cast<const float*>(game + address::kSpeedInClock) : 1;
+    return speed > 0 && speed <= 10 ? speed : 1;
+}
 
 inline const Vehicle* vehicleOf(std::uint32_t handle)
 {

@@ -20,6 +20,43 @@ constexpr auto kPause = 300ms;   ///< there are no pictures of the race for so l
 /// other players are told nothing. It is made for online as well; should the people of those servers agree, this is the only thing to change.
 constexpr bool kTellsOnline = false;
 
+/// What the bubble shows beside the text of a command.
+Button buttonOf(const Command& command)
+{
+    switch (command.buttons.empty() ? Event::Left : command.buttons.front()) {
+    case Event::Right: return Button::Right;
+    case Event::Middle: return Button::Middle;
+    case Event::Wheel: return Button::Wheel;
+    default: return Button::Left;
+    }
+}
+
+/// The steering wheel goes with the driver's hands. The game knows how far they have turned it, and leaves the wheel itself as it is.
+void turnSteeringWheel(blur::DrawnCar& car)
+{
+    constexpr int kSteeringWheel = 17;
+    constexpr float kClose = 0.05f, kMost = 7; // metres; radians
+    blur::Part* wheel = nullptr;
+    for (const PartName& name : otherNames({kSteeringWheel, 0}))
+        if (blur::Part& part = car.parts[name.kind].places[name.place]; wheel == nullptr && part.element != nullptr)
+            wheel = &part;
+    const blur::Driver* driver = wheel != nullptr && !wheel->isLoose && !wheel->isGone ? blur::driverOf(car) : nullptr;
+    const blur::CarRecord* record = driver != nullptr ? driver->record.get<blur::CarRecord>() : nullptr;
+    if (record == nullptr || !(std::abs(driver->turned) < kMost))
+        return;
+    // The makers noted where the hands belong. Sideways the wheel itself is more exact: it is as wide on both sides.
+    const blur::Element& element = *wheel->element;
+    Vec3 middle = record->driver + record->steeringWheel;
+    if (const float own = element.seat.place.x + (element.low.x + element.high.x) / 2; std::abs(own - middle.x) < kClose)
+        middle.x = own;
+    const float tilt = record->wheelTilt * kRadians;
+    const Vec3 axis{0, std::sin(tilt), -std::cos(tilt)};
+    const Frame parent = wheel->parent != nullptr && wheel->parent->element != nullptr ? wheel->parent->element->seat : Frame{};
+    const Frame seat{{parent.axes.toLocal(element.seat.axes.right), parent.axes.toLocal(element.seat.axes.up), parent.axes.toLocal(element.seat.axes.forward)},
+                     parent.toLocal(element.seat.place)};
+    wheel->seat = seat.turnedAround(parent.toLocal(middle), parent.axes.toLocal(axis), driver->turned);
+}
+
 /// The session with those who can be told something, or null.
 const blur::NetSession* sessionToTell()
 {
@@ -45,6 +82,8 @@ void Game::onCameras(const blur::Cameras& cameras, float seconds)
     meetCars(feed->vehicle, seconds);
     readSettings();
     const Settings& settings = m_current->settings();
+    m_turnsWheels = settings.steeringWheel;
+    readNumbers(*followed->drawn, seconds * blur::speedOfTime());
 
     m_camera = {axesOf(feed->shown->turn), feed->shown->position};
     Picture picture;
@@ -100,6 +139,8 @@ void Game::forgetRace()
     m_requests.clear();
     m_known.clear();
     m_knownClips.clear();
+    m_knownHere.clear();
+    m_numbers.reset();
 }
 
 /// Whose triggers he can use: those of his own car, wherever he is; of the one he sits in or was in last; and for a while of those that he was
@@ -185,33 +226,38 @@ Game::Spot Game::findAt(const std::vector<Handle>& handles, const std::vector<Sp
 
 void Game::listen(const Input::News& news, const Picture& picture)
 {
+    const Trigger& trigger = *m_at->trigger;
     if (news.left)
-        use(m_at, Event::Left, 1);
+        use(m_at, trigger.commandFor(Event::Left), Event::Left, 1);
     if (news.rightClick)
-        use(m_at, Event::Right, 1);
+        use(m_at, trigger.commandFor(Event::Right), Event::Right, 1);
     if (news.middle)
-        use(m_at, Event::Middle, 1);
+        use(m_at, trigger.commandFor(Event::Middle), Event::Middle, 1);
     if (news.wheel != 0)
-        use(m_at, Event::Wheel, news.wheel);
-    if (std::ranges::find(news.keys, m_at->trigger->key) != news.keys.end())
-        use(m_at, Event::Key, 1);
+        use(m_at, trigger.commandFor(Event::Wheel), Event::Wheel, news.wheel);
+    const auto isPressed = [&news](const Command& command) { return command.key != 0 && std::ranges::find(news.keys, command.key) != news.keys.end(); };
+    if (isPressed(trigger))
+        use(m_at, &trigger, Event::Key, 1);
+    for (const Command& command : trigger.more)
+        if (isPressed(command))
+            use(m_at, &command, Event::Key, 1);
     if (m_at->pressed == 1) {
         m_used = m_at;
         m_usedAt = m_pointer.pixel(picture);
     }
 }
 
-/// `notches` is how far the wheel was turned; a click counts as one.
-void Game::use(Spot spot, Event event, float notches)
+/// `command` is what listens to this, or null. `notches` is how far the wheel was turned; a click counts as one.
+void Game::use(Spot spot, const Command* command, Event event, float notches)
 {
+    if (command == nullptr)
+        return;
     Car& car = *spot.car;
     const Trigger& trigger = *spot->trigger;
-    if (!trigger.listensTo(event))
-        return;
     spot->pressed = 1;
     spot->isOn = spot->isOn != (event != Event::Wheel);
     std::ranges::find(m_cars, &car, [](const Met& met) { return met.car.get(); })->staysAwake = car.settings().staysAwake;
-    if (trigger.opensPart()) {
+    if (command->opensPart()) {
         if (!trigger.clip.empty())
             tellOthers(car, car.animate(trigger.clip, event == Event::Wheel, notches, m_sounds));
         else if (spot->on)
@@ -219,8 +265,8 @@ void Game::use(Spot spot, Event event, float notches)
         return;
     }
     m_asked = &car;
-    if (!trigger.script.empty() && !runScript({car.number(), trigger.script, trigger.function, trigger.part ? nameOf(*trigger.part) : "", event, notches, trigger.name}))
-        warning("\"{}\": {} can't run, that needs the plugin BlurScriptHook, 0.10 or newer", trigger.name, trigger.script);
+    if (!command->script.empty() && !runScript({car.number(), command->script, command->function, trigger.part ? nameOf(*trigger.part) : "", event, notches, trigger.name}))
+        warning("\"{}\": {} can't run, that needs the plugin BlurScriptHook, 0.10 or newer", trigger.name, command->script);
 }
 
 /// The other players of a race see it, too, when they have the plugin.
@@ -288,6 +334,86 @@ bool Game::animate(const std::string& clip, float amount, float seconds, const s
     return !clip.empty() && ask({Request::Kind::Animate, {}, {{}, seconds, {}}, amount, sound, clip});
 }
 
+/// Whether the car the player sits in has this part. With m_mutex.
+bool Game::isHere(PartName part) const
+{
+    return std::ranges::any_of(otherNames(part), [this](const PartName& name) { return std::ranges::find(m_knownHere, name) != m_knownHere.end(); });
+}
+
+bool Game::keepSounding(const std::string& sound, PartName part, float volume, float pitch)
+{
+    const std::lock_guard lock(m_mutex);
+    if (!isHere(part))
+        return false;
+    std::erase_if(m_requests, [&](const Request& request) { return request.kind == Request::Kind::KeepSounding && request.sound == sound; });
+    m_requests.push_back({.kind = Request::Kind::KeepSounding, .part = part, .how = {}, .amount = volume, .sound = sound, .clip = {}, .pitch = pitch});
+    return true;
+}
+
+bool Game::hold(PartName part, const Car::Held& how)
+{
+    const std::lock_guard lock(m_mutex);
+    if (!isHere(part))
+        return false;
+    // A script says it again and again, also while the game pauses.
+    const auto same = std::ranges::find_if(m_requests, [part](const Request& request) { return request.kind == Request::Kind::Hold && request.part == part; });
+    if (same != m_requests.end()) {
+        Car::Held& held = same->held;
+        held = {how.degrees ? how.degrees : held.degrees, how.line ? how.line : held.line, how.shift ? how.shift : held.shift};
+    } else
+        m_requests.push_back({.kind = Request::Kind::Hold, .part = part, .how = {}, .amount = 0, .sound = {}, .clip = {}, .held = how});
+    return true;
+}
+
+bool Game::label(const std::string& trigger, std::vector<std::string> texts)
+{
+    const std::lock_guard lock(m_mutex);
+    if (m_knownHere.empty())
+        return false;
+    std::erase_if(m_requests, [&](const Request& request) { return request.kind == Request::Kind::Label && request.trigger == trigger; });
+    m_requests.push_back({.kind = Request::Kind::Label, .part = {}, .how = {}, .amount = 0, .sound = {}, .clip = {}, .held = {}, .trigger = trigger, .texts = std::move(texts)});
+    return true;
+}
+
+std::optional<Game::Numbers> Game::numbers() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_numbers;
+}
+
+/// `seconds` that have passed for the car since the picture before.
+void Game::readNumbers(const blur::DrawnCar& car, float seconds)
+{
+    constexpr float kGravity = 9.81f, kSettles = 0.2f;
+    const blur::Driver* driver = blur::driverOf(car);
+    const std::lock_guard lock(m_mutex);
+    Numbers now = m_numbers.value_or(Numbers{});
+    if (!m_numbers)
+        m_velocity = car.velocity;
+    // The physics move in steps, so from one picture to the next the speed jumps or stands still. A fifth of a second evens that out.
+    if (seconds > 0) {
+        const Vec3 pushed = car.frame.axes.toLocal(car.velocity - m_velocity) * (1 / (seconds * kGravity));
+        now.acceleration = now.acceleration + (pushed - now.acceleration) * (1 - std::exp(-seconds / kSettles));
+        now.seconds += seconds;
+        m_velocity = car.velocity;
+    }
+    const auto yes = [](bool is) { return is ? 1.0f : 0.0f; };
+    now.speed = car.speed;
+    now.revs = car.revs;
+    now.revLimit = car.revLimit;
+    now.gear = static_cast<float>(car.gear);
+    now.throttle = car.throttle;
+    now.brake = car.brake;
+    now.steering = car.steering;
+    now.hands = driver != nullptr && std::isfinite(driver->turned) ? driver->turned / kRadians : 0;
+    now.isEngineOn = yes(car.revs > 0);
+    now.hasLights = yes(car.hasLowBeam);
+    now.hasHighBeam = yes(car.hasHighBeam);
+    now.isHandbrakeOn = yes(car.isHandbrakeOn);
+    now.isOnTheGround = yes(car.isOnTheGround);
+    m_numbers = now;
+}
+
 std::optional<Car::Position> Game::positionOf(const std::string& clip) const
 {
     const auto isSame = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
@@ -314,6 +440,20 @@ void Game::answerScripts()
     }
     Car& car = carOfScripts();
     for (const Request& request : requests) {
+        if (request.kind == Request::Kind::Hold) {
+            if (const std::optional<Car::Moved> moved = m_current->partOf(request.part))
+                m_current->hold(*moved, request.held);
+            continue;
+        }
+        if (request.kind == Request::Kind::KeepSounding) {
+            if (const std::optional<Car::Moved> moved = m_current->partOf(request.part))
+                m_current->keepSounding(request.sound, *moved->part, request.amount, request.pitch, m_sounds);
+            continue;
+        }
+        if (request.kind == Request::Kind::Label) {
+            m_current->label(request.trigger, request.texts);
+            continue;
+        }
         if (request.kind == Request::Kind::Animate) {
             tellOthers(car, car.animate(request.clip, request.amount, request.how.seconds, request.sound, m_sounds));
             continue;
@@ -339,13 +479,20 @@ void Game::tellScripts()
             if (const blur::Part& part = car.drawn().parts[kind].places[place]; part.element != nullptr)
                 m_known.push_back({{kind, place}, car.positionOf(part), car.isDrawn(part)});
     m_knownClips = car.clips();
+    m_knownHere.clear();
+    for (int kind = 0; kind < blur::kKinds; ++kind)
+        for (int place = 0; place < blur::kPlaces; ++place)
+            if (m_current->drawn().parts[kind].places[place].element != nullptr)
+                m_knownHere.push_back({kind, place});
     for (const Met& met : m_cars)
         for (const Car::Order& order : met.car->takeOrders())
             m_orders.push_back(order);
 }
 
-void Game::onReadyCar(const blur::DrawnCar* car)
+void Game::onReadyCar(blur::DrawnCar* car)
 {
+    if (m_turnsWheels)
+        turnSteeringWheel(*car);
     std::vector<Car::Order> orders;
     {
         const std::lock_guard lock(m_mutex);
@@ -403,14 +550,10 @@ void Game::paint(const Picture& picture, const std::vector<Handle>& handles, con
         bubble.toTheLeft = active.toTheLeft;
         bubble.shown = active.shown;
         bubble.pressed = active.pressed;
-        bubble.text = car.isOpen(active) ? trigger.textOpen : trigger.textShut;
         bubble.colour = trigger.colour;
-        switch (trigger.buttons.empty() ? Event::Left : trigger.buttons.front()) {
-        case Event::Right: bubble.button = Button::Right; break;
-        case Event::Middle: bubble.button = Button::Middle; break;
-        case Event::Wheel: bubble.button = Button::Wheel; break;
-        default: break;
-        }
+        bubble.rows.push_back({buttonOf(trigger), car.textOf(active, 0)});
+        for (std::size_t j = 0; j < trigger.more.size(); ++j)
+            bubble.rows.push_back({buttonOf(trigger.more[j]), car.textOf(active, j + 1)});
         if (trigger.opensPart() && trigger.listensTo(Event::Wheel))
             bubble.amount = car.positionOf(active).amount;
         scene.bubbles.push_back(std::move(bubble));

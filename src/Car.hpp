@@ -88,6 +88,10 @@ public:
     /// Plays a sound from where a part is.
     void play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, Sounds& sounds) const;
 
+    /// A sound goes on from where a part is, a fan for example, until this is called again for the same file. `volume` 0 ends it, and `pitch` 2 is
+    /// an octave higher. A change comes softly. From outside one hardly hears it.
+    void keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, Sounds& sounds);
+
     /// Plays one of its clips up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it; 0: as long as it is. `sound` is heard for as
     /// long as it moves something. Nothing: it has no such clip.
     std::optional<Done> animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds);
@@ -95,6 +99,20 @@ public:
     std::optional<Done> animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds);
     /// How far each of its clips has been played, and where it is going.
     std::vector<std::pair<std::string, Position>> clips() const;
+
+    /// A script holds a part: turned around a line in the car, and moved from where it sits otherwise. It stays so until the script says something
+    /// else; what the part does besides comes on top. What is missing here stays as it was said last. The line is that of its hinge at first.
+    struct Held {
+        std::optional<float> degrees;
+        std::optional<Line> line;
+        std::optional<Vec3> shift; ///< metres to the right, up, forward
+    };
+    void hold(const Moved& moved, const Held& how);
+
+    /// A script says what the bubble of a trigger says from now on: a text for each of its commands. None: what the settings say.
+    void label(const std::string& trigger, std::vector<std::string> texts);
+    /// The text of one of its commands, counted from 0.
+    std::string textOf(const Active& active, std::size_t command) const;
 
     /// Puts every part that is on its way, or open, where it belongs in this picture.
     void moveParts(float seconds, const Frame& camera, Sounds& sounds);
@@ -133,6 +151,12 @@ private:
         bool isMoving() const { return position.amount != position.aim; }
         bool isAtBeginning() const { return position.amount == 0 && position.aim == 0; }
     };
+    /// A sound that goes on, see keepSounding(): how it is now, and how it shall be.
+    struct Humming {
+        const blur::Part* part = nullptr;
+        float volume = 0, pitch = 1;
+        float wantedVolume = 0, wantedPitch = 1;
+    };
     /// A part that isn't where the game has it: where it sat before, and where the plugin put it last. In what it hangs on.
     struct Seat {
         Frame shut, last;
@@ -143,6 +167,7 @@ private:
     void forgetWhatTheGameHasMoved();
     void moveGoing(float seconds, const Frame& camera, Sounds& sounds);
     void moveClips(float seconds, const Frame& camera, Sounds& sounds);
+    void hum(float seconds, const Frame& camera, Sounds& sounds);
     Moved movedPart(blur::Part& part) const;
     Vec3 placeOf(const Active& active, bool isInside) const;
     void prepare(const std::string& sound, Sounds& sounds) const;
@@ -158,6 +183,9 @@ private:
     std::vector<Active> m_active;
     std::map<blur::Part*, Going, std::less<>> m_going;
     std::map<std::string, Playing> m_clips; ///< by their names, in small letters
+    std::map<blur::Part*, Way, std::less<>> m_held; ///< by a script
+    std::map<std::string, std::vector<std::string>> m_labels; ///< by the names of the triggers, in small letters
+    std::map<std::string, Humming> m_humming; ///< by the names of their files, in small letters
     std::map<blur::Part*, Seat, std::less<>> m_seats;
     std::vector<Order> m_orders;
 };

@@ -28,9 +28,17 @@ Opening usualOpening(PartName part, const std::optional<Action>& action)
     return how;
 }
 
-bool Trigger::listensTo(Event event) const
+bool Command::listensTo(Event event) const
 {
     return event == Event::Key ? key != 0 : std::ranges::find(buttons, event) != buttons.end();
+}
+
+const Command* Trigger::commandFor(Event event) const
+{
+    if (listensTo(event))
+        return this;
+    const auto found = std::ranges::find_if(more, [event](const Command& command) { return command.listensTo(event); });
+    return found != more.end() ? &*found : nullptr;
 }
 
 std::optional<Picture::Pixel> Picture::pixelOf(const Vec3& world) const

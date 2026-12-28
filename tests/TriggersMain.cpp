@@ -615,9 +615,10 @@ void sounds()
         const std::string content = contentOf(entry.path());
         const std::optional<Wave> wave = waveFrom(content);
         ++all;
-        good += wave && wave->format.nSamplesPerSec == 44100 && wave->format.nChannels == 1 ? 1 : 0;
+        const DWORD rate = entry.path().filename() == "fan.wav" ? 22050 : 44100;
+        good += wave && wave->format.nSamplesPerSec == rate && wave->format.nChannels == 1 ? 1 : 0;
     }
-    check(good == all && all == 9, "all sounds can be read");
+    check(good == all && all == 10, "all sounds can be read");
     const std::string door = contentOf(std::filesystem::path(SOUNDS) / "door open.wav");
     check(!waveFrom("") && !waveFrom("RIFF....WAVE") && !waveFrom("ID3 an .mp3 file") && !waveFrom(std::string_view(door).substr(0, 30)), "what is no sound is none");
     const std::optional<Wave> half = waveFrom(std::string_view(door).substr(0, 5001));

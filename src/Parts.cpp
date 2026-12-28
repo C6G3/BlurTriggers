@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
+#include <mutex>
+#include <utility>
 
 namespace triggers {
 namespace {
@@ -16,7 +19,7 @@ struct Named {
 constexpr Named kKindNames[] = {
     {"Bonnet", kBonnet},     {"Boot", kBoot},         {"Door", kDoor},           {"Wing", 12},           {"Bumper", 13},
     {"Mirror", kMirror},     {"Exhaust", 15},         {"LicensePlate", 16},      {"SteeringWheel", 17},  {"HandBrake", 18},
-    {"GearStick", 19},       {"PaddleShift", 20},     {"SignalStalk", 21},       {"Window", kWindow},    {"WindowInterior", 23},
+    {"GearStick", 19},       {"PaddleShift", kPaddle},     {"SignalStalk", 21},       {"Window", kWindow},    {"WindowInterior", 23},
     {"Wiper", 24},           {"HeadLight", 26},       {"RearLight", 27},         {"FogLight", 28},       {"BrakeLight", 29},
     {"ReverseLight", 30},    {"RunningLight", 31},    {"SignalLight", 32},       {"RearAndBrakeLight", 33},
     {"HeadLightCover", 34},  {"FogLightCover", 35},   {"RearLightCover", 36},
@@ -48,14 +51,30 @@ std::string_view nameIn(const auto& names, int number)
 
 bool isLeft(PartName part) { return part.place == kLeft || part.place == kFrontLeft || part.place == kBackLeft; }
 
+/// SteeringWheel, HandBrake, GearStick, PaddleShift, SignalStalk, WindowInterior.
+constexpr int kInTheCabin[] = {17, 18, 19, 20, 21, 23};
+/// Those of them that have room for names of our own.
+constexpr int kWithOwn[] = {18, 19, 20, 21};
+
+bool isOwn(PartName part) { return part.place >= kFirstOwnPlace && std::ranges::find(kWithOwn, part.kind) != std::end(kWithOwn); }
+
+std::mutex g_ownMutex;
+std::map<std::pair<int, int>, std::string> g_own;
+
 } // namespace
+
+void callIt(PartName part, std::string_view name)
+{
+    const std::lock_guard lock(g_ownMutex);
+    g_own.try_emplace({part.kind, part.place}, name);
+}
 
 std::optional<PartName> partNamed(std::string_view text)
 {
     if (text.starts_with("e_") || text.starts_with("E_"))
         text.remove_prefix(2);
     const std::string wanted = lettersOf(text);
-    for (const Named& kind : kKindNames) {
+    for (const Named& kind : kKindNames) { // "engineblock" is none of them, and the plugin asks BlurAddOns then: partCalled()
         const std::string name = lettersOf(kind.name);
         if (!wanted.starts_with(name))
             continue;
@@ -71,6 +90,11 @@ std::optional<PartName> partNamed(std::string_view text)
 
 std::string nameOf(PartName part)
 {
+    if (isOwn(part)) {
+        const std::lock_guard lock(g_ownMutex);
+        if (const auto known = g_own.find({part.kind, part.place}); known != g_own.end())
+            return known->second;
+    }
     std::string name(nameIn(kKindNames, part.kind));
     if (const std::string_view place = nameIn(kPlaceNames, part.place); !place.empty())
         name.append(" ").append(place);
@@ -81,6 +105,8 @@ std::vector<PartName> otherNames(PartName part)
 {
     constexpr std::array<std::array<int, 2>, 3> kAlike = {{{kLeft, kFrontLeft}, {kRight, kFrontRight}, {kNoPlace, kCentre}}};
     std::vector<PartName> names{part};
+    if (isOwn(part)) // its number means nothing
+        return names;
     for (const auto& [one, other] : kAlike) {
         if (part.place == one)
             names.push_back({part.kind, other});
@@ -109,6 +135,8 @@ Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame
     }
     case kMirror: // folds back, towards the side window
         return {{(isLeft(part) ? box.high.x : box.low.x) - kEdge * inwards, middle.y, middle.z}, isLeft(part) ? kDown : kUp};
+    case kPaddle: // the driver pulls its outer edge to him
+        return {{isLeft(part) ? box.high.x : box.low.x, middle.y, middle.z}, isLeft(part) ? kDown : kUp};
     case kBonnet:
         return ofGame.value_or(Line{{0, box.high.y - 0.03f, box.low.z + kEdge}, {-1, 0, 0}});
     case kBoot:
@@ -175,11 +203,7 @@ bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& c
         && between(point.z, way.z, cabin.low.z, cabin.high.z);
 }
 
-bool isInTheCabin(PartName part)
-{
-    constexpr int kKinds[] = {17, 18, 19, 20, 21, 23}; // SteeringWheel, HandBrake, GearStick, PaddleShift, SignalStalk, WindowInterior
-    return std::ranges::find(kKinds, part.kind) != std::end(kKinds);
-}
+bool isInTheCabin(PartName part) { return !isOwn(part) && std::ranges::find(kInTheCabin, part.kind) != std::end(kInTheCabin); }
 
 bool isInReachFromInside(PartName part) { return isInTheCabin(part) || part.kind == kDoor || part.kind == kMirror || part.kind == kWindow; }
 
