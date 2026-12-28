@@ -108,6 +108,13 @@ void Car::readSettings(Sounds& sounds)
 {
     const std::vector<std::string> names = namesOf(m_record);
     m_active.clear(); // it points into the old settings
+    m_panels.clear();
+    for (const Kind kind : {kDoor, kBonnet, kBoot}) {
+        for (const blur::Part& panel : m_drawn->parts[kind].places) {
+            if (panel.element != nullptr)
+                m_panels.push_back(&panel);
+        }
+    }
     m_settings = m_files.load(names, [car = m_number](const std::string& file) { return fileOfAddOn(car, file); },
                               [car = m_number](const std::string& folder) { return folderOfAddOn(car, folder); });
     if (m_settings.trace)
@@ -172,21 +179,52 @@ bool Car::isDrawn(const blur::Part& part) const
     return !part.isGone && length(part.shown.place - m_drawn->frame.place) < kFar;
 }
 
+bool Car::covered(const Active& active, bool inside, const Vec3& eye, const Vec3& localEye, const Vec3& target) const
+{
+    const blur::Part* own = active.on ? active.on->part : nullptr;
+    // Once it starts opening (or while closing), one must still be able to reach it from either side.
+    const auto awayFromShut = [](Position p) { return p.amount > 0.0001f || p.aim > 0.0001f; };
+    if ((own && awayFromShut(positionOf(*own))) || (!active.trigger->clip.empty() && awayFromShut(positionOf(active))))
+        return false;
+
+    const PartName name = active.on ? active.on->name : PartName{};
+    const Vec3 localTarget = m_drawn->frame.toLocal(target);
+    if (inside) {
+        // Don't offer a shut door through the opposite one, even very close to the glass.
+        // A separate switch in the middle of the dashboard isn't a door handle.
+        if (onFarSide(name, localTarget, localEye) && std::abs(localTarget.x) > 0.12f)
+            return true;
+        if (own && !active.trigger->pointInside && active.trigger->view != Trigger::View::Inside && !isInReachFromInside(name))
+            return true;
+    } else if (isHidden(name, localTarget, localEye, m_cabin)) {
+        return true;
+    }
+
+    for (const blur::Part* panel : m_panels) {
+        if (panel == own || (own && panel == own->parent) || panel->element == nullptr || !isDrawn(*panel))
+            continue;
+        const Box bounds{panel->element->low, panel->element->high};
+        if (crossesPanel(panel->shown.toLocal(eye), panel->shown.toLocal(target), bounds))
+            return true;
+    }
+    return false;
+}
+
 void Car::addHandles(const Picture& picture, bool isAwake, std::vector<Handle>& handles) const
 {
-    const Vec3 camera = m_drawn->frame.toLocal(picture.camera.place);
+    const Vec3& eye = picture.camera.place;
+    const Vec3 camera = m_drawn->frame.toLocal(eye);
     const bool isInside = isInCabin(camera);
     for (const Active& active : m_active) {
         const Trigger& trigger = *active.trigger;
         const blur::Part* part = active.on ? active.on->part : nullptr;
-        const bool isThere = isAwake && (part == nullptr || isDrawn(*part));
-        const bool isShut = part != nullptr && positionOf(*part).amount < 0.05f; // what is open is seen from both sides
-        const bool isRightSide = trigger.view == Trigger::View::Anywhere || (trigger.view == Trigger::View::Inside) == isInside;
-        const bool isCovered = isShut && (isInside ? !isInReachFromInside(active.on->name) && !trigger.pointInside : isHidden(active.on->name, active.point, camera, m_cabin));
+        const bool isThere = isAwake && (!part || isDrawn(*part));
+        const bool correctView = trigger.view == Trigger::View::Anywhere || (trigger.view == Trigger::View::Inside) == isInside;
         Handle handle;
         handle.place = placeOf(active, isInside);
         handle.reach = trigger.reach;
-        handle.isInSight = isThere && isRightSide && !isCovered && length(handle.place - picture.camera.place) < trigger.distance;
+        handle.isInSight = isThere && correctView && length(handle.place - eye) < trigger.distance
+            && !covered(active, isInside, eye, camera, handle.place);
         handles.push_back(handle);
     }
 }

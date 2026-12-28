@@ -170,6 +170,7 @@ private:
     void hum(float seconds, const Frame& camera, Sounds& sounds);
     Moved movedPart(blur::Part& part) const;
     Vec3 placeOf(const Active& active, bool isInside) const;
+    bool covered(const Active& active, bool inside, const Vec3& eye, const Vec3& localEye, const Vec3& target) const;
     void prepare(const std::string& sound, Sounds& sounds) const;
     std::string soundOf(const std::string& sound) const;
 
@@ -180,6 +181,7 @@ private:
     Files m_files;
     Settings m_settings;
     Box m_cabin;
+    std::vector<const blur::Part*> m_panels; ///< opaque body panels, not transparent windows; bounds are read in their displayed frames
     std::vector<Active> m_active;
     std::map<blur::Part*, Going, std::less<>> m_going;
     std::map<std::string, Playing> m_clips; ///< by their names, in small letters

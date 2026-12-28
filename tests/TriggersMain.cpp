@@ -191,6 +191,12 @@ void sight()
     check(sees("Bonnet", bonnet, above) && sees("Boot", boot, above) && !sees("Door Left", {-0.93f, 0.3f, 0}, {4, 6, 0}), "from above one sees both lids");
     check(isInReachFromInside(named("Door Left")) && !isInReachFromInside(named("Boot")), "from the seats one reaches a door, but no boot");
     check(isInCabin({-0.4f, 0.8f, 0.2f}) && !isInCabin({0, 1.3f, -5}), "the driver sits in the cabin, the camera behind the car doesn't");
+    check(!sees("Bonnet", bonnet, {0, 3, -9}) && !sees("Boot", boot, {0, 3, 9}), "a lid is hidden from the far end also from high above it");
+    check(onFarSide(named("Mirror Right"), {0.95f, 0.5f, 0.7f}, {-3, 1, 0}) && !onFarSide(named("Door Left"), door, {0, 1.2f, -4}),
+          "a mirror on the far side is behind the car; from straight behind nothing is on the far side");
+    const Box panel{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
+    check(crossesPanel({-2, 0, 0}, {2, 0, 0}, panel) && !crossesPanel({2, 0, 0}, {0.6f, 0, 0}, panel), "a panel hides what is behind it, and nothing in front of it");
+    check(!crossesPanel({2, 0, 0}, {0.48f, 0, 0}, panel), "a point just under the surface is still seen from that side");
 }
 
 void pointer()
@@ -383,6 +389,70 @@ void cars(const std::filesystem::path& folder)
     click(one);
     const std::vector<Car::Order> orders = one.takeOrders();
     check(orders.size() == 1 && orders[0].car == first.drawn.get() && orders[0].degrees == 0 && one.takeOrders().empty(), "a door that a crash has loosened is fastened by the game itself");
+    std::filesystem::remove_all(folder);
+}
+
+/// A car with both doors and a bonnet: what is shut behind its own panels can't be seen or used; what is open can, from both sides.
+void panels(const std::filesystem::path& folder)
+{
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const Files files(folder / "BlurTriggers.asi", {});
+    files.createSettings("[Trigger Left]\nPart=Door Left\nFunction=open\n[Trigger Right]\nPart=Door Right\nFunction=open\n"
+                         "[Trigger Bonnet]\nPart=Bonnet\nFunction=open\n");
+    Sounds silent;
+    FakeCar fake(1);
+    blur::Element rightDoor{{{}, {0.9f, 0.4f, 0}}, {-0.1f, -0.5f, -0.6f}, {0.1f, 0.4f, 0.8f}};
+    blur::Element bonnet{{{}, {0, 0.45f, 1.5f}}, {-0.6f, -0.1f, -0.6f}, {0.6f, 0.1f, 0.6f}};
+    for (const auto& [part, element] : {std::pair{&fake.drawn->parts[kDoor].places[6], &rightDoor}, std::pair{&fake.drawn->parts[kBonnet].places[0], &bonnet}}) {
+        part->element = element;
+        part->seat = element->seat;
+        part->shown = {{}, element->seat.place};
+    }
+    Car car(10, fake.vehicle, nullptr, files);
+    car.readSettings(silent);
+    const auto seen = [&](const Vec3& from) {
+        Picture picture;
+        picture.camera.place = from;
+        std::vector<Handle> handles;
+        car.addHandles(picture, true, handles);
+        std::string which;
+        for (std::size_t i = 0; i < handles.size(); ++i)
+            which += handles[i].isInSight ? car.triggers()[i].trigger->name.substr(0, 1) : "-";
+        return which;
+    };
+    check(car.triggers().size() == 3, "both doors and the bonnet have their triggers");
+    check(seen({3.5f, 1, 0}) == "-RB" && seen({-3.5f, 1, 0}) == "L-B", "from one side one sees that door and the bonnet, never the door on the far side");
+    check(seen({3.5f, 5, 0}) == "-RB", "... also from high above that side");
+    check(seen({0, 1.2f, 6}) == "--B" && seen({0, 2.2f, -6}) == "---", "the bonnet is seen from the front, and not through the car from behind");
+    const Vec3 rightSeat{0.4f, 0.55f, 0}, leftSeat{-0.4f, 0.55f, 0};
+    check(seen(rightSeat) == "-R-" && seen(leftSeat) == "L--", "shut doors have no dot on the opposite side even just inside a window");
+    check(seen({0, 0.55f, 0}) == "LR-", "a central seat can see either door");
+    Picture across;
+    across.camera = {{{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}}, rightSeat};
+    std::vector<Handle> handles;
+    car.addHandles(across, true, handles);
+    const auto pixel = across.pixelOf(handles[0].place);
+    check(pixel && handleAt(handles, across, *pixel, 0) == -1, "a hidden door cannot keep the last click even under the pointer");
+
+    const auto click = [&] { car.use(*car.triggers()[0].on, false, 1, across.camera, silent); };
+    const auto finish = [&] {
+        for (float at = 0; at < 3; at += 0.02f)
+            car.moveParts(0.02f, across.camera, silent);
+        fake.part().shown = fake.part().seat;
+    };
+    click();
+    check(seen(rightSeat) == "LR-", "the other door becomes available as soon as it starts opening");
+    finish();
+    check(seen({3.5f, 1, 0}) == "LRB", "an open door is there from both sides, so one can shut it again");
+    handles.clear();
+    car.addHandles(across, true, handles);
+    const auto opened = across.pixelOf(handles[0].place);
+    check(opened && handleAt(handles, across, *opened, -1) == 0, "from the opposite seat one can click the open door to close it");
+    click();
+    check(seen(rightSeat) == "LR-", "the closing door stays in reach while in motion");
+    finish();
+    check(seen(rightSeat) == "-R-" && seen(leftSeat) == "L--", "once shut the handle disappears from the opposite seat again");
     std::filesystem::remove_all(folder);
 }
 
@@ -646,6 +716,7 @@ int main(int count, char** arguments)
     settings();
     files(std::filesystem::current_path() / "triggers_test files");
     cars(std::filesystem::current_path() / "triggers_test cars");
+    panels(std::filesystem::current_path() / "triggers_test panels");
     carWithRoof(std::filesystem::current_path() / "triggers_test roof");
     together();
     sounds();

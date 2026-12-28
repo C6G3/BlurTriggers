@@ -69,6 +69,9 @@ count for this car only, and what it doesn't say is as in every other car. Take 
 
 ## Good to know
 
+- **What is on the far side of the car stays hidden** while it is shut: the left door's dot doesn't show through the car when you
+  stand at the right door, and the bonnet doesn't show from behind. Walk around, and it is there. What is open shows from both sides, so you
+  can shut it again from either seat. The plugin uses the outlines of the cabin and panels, so curved edges are approximate.
 - Nobody else needs the plugin for a race with you. Players who don't have it see all doors shut.
 - What a trigger does with a script happens on your own PC, except for the doors that the script opens. In a race online BlurScriptHook
   doesn't run scripts; your doors work there, but the plugin tells the other players nothing. The servers belong to others, who are strict

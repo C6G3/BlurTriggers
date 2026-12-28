@@ -179,28 +179,58 @@ Box cabinFrom(const Box& door, float top)
     return {{-half, bottom, door.low.z - 0.35f}, {half, std::max(top - 0.03f, bottom + 0.1f), door.high.z - 0.15f}};
 }
 
+bool crossesPanel(const Vec3& eye, const Vec3& target, const Box& bounds)
+{
+    const Vec3 way = target - eye;
+    const float metres = length(way);
+    // A target or eye can sit a little inside its trim. Do not count either endpoint as an obstruction.
+    constexpr float kSurface = 0.035f;
+    if (metres <= 2 * kSurface || bounds.high.x < bounds.low.x || bounds.high.y < bounds.low.y || bounds.high.z < bounds.low.z)
+        return false;
+    float enter = kSurface / metres, leave = 1 - enter;
+    const auto slab = [&](float from, float along, float low, float high) {
+        if (std::abs(along) < 1e-6f)
+            return from > low && from < high;
+        const float one = (low - from) / along, other = (high - from) / along;
+        enter = std::max(enter, std::min(one, other));
+        leave = std::min(leave, std::max(one, other));
+        return enter <= leave;
+    };
+    return slab(eye.x, way.x, bounds.low.x, bounds.high.x) && slab(eye.y, way.y, bounds.low.y, bounds.high.y)
+        && slab(eye.z, way.z, bounds.low.z, bounds.high.z);
+}
+
+bool onFarSide(PartName part, const Vec3& point, const Vec3& camera)
+{
+    if (part.kind != kDoor && part.kind != kWindow && part.kind != kMirror)
+        return false;
+    // Use the actual part side, not its handle's x: a control can sit on the centre console.
+    const bool right = part.place == kRight || part.place == kFrontRight || part.place == kBackRight;
+    constexpr float kCentre = 0.12f;
+    if (isLeft(part) || (!right && point.x < -kCentre))
+        return camera.x > kCentre;
+    return (right || point.x > kCentre) && camera.x < -kCentre;
+}
+
 bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& cabin)
 {
-    const Vec3 way = camera - point;
+    if (onFarSide(part, point, camera))
+        return true;
     if (part.kind == kDoor || part.kind == kMirror || part.kind == kWindow) {
-        // It looks to its side. Seen as flat as this, it is still there.
-        constexpr float kGrazing = 0.02f;
+        const Vec3 way = camera - point;
         const float outwards = point.x < 0 ? -way.x : way.x;
-        if (outwards + 0.15f * way.y < kGrazing * length(way))
+        if (outwards + 0.15f * way.y < 0.02f * length(way))
             return true;
     }
-    // Does the straight way to the camera go through the cabin?
-    float enters = 0, leaves = 1;
-    const auto between = [&](float from, float step, float low, float high) {
-        if (std::abs(step) < 1e-6f)
-            return from > low && from < high;
-        const float one = (low - from) / step, other = (high - from) / step;
-        enters = std::max(enters, std::min(one, other));
-        leaves = std::min(leaves, std::max(one, other));
-        return enters < leaves;
-    };
-    return between(point.x, way.x, cabin.low.x, cabin.high.x) && between(point.y, way.y, cabin.low.y, cabin.high.y)
-        && between(point.z, way.z, cabin.low.z, cabin.high.z);
+    if (part.kind == kBonnet || part.kind == kBoot) {
+        const Vec3 centre = cabin.middle(), view = camera - centre;
+        const float farEnd = point.z < centre.z ? view.z : -view.z;
+        // A low rear or chase view shouldn't offer the front lid, even if the sight line grazes above the cabin box.
+        // Determine the end from the model, not from the engine layout. A view from the side or above can still see it.
+        if (farEnd > std::max({0.5f * cabin.size().z, std::abs(view.x), view.y}))
+            return true;
+    }
+    return crossesPanel(camera, point, cabin);
 }
 
 bool isInTheCabin(PartName part) { return !isOwn(part) && std::ranges::find(kInTheCabin, part.kind) != std::end(kInTheCabin); }

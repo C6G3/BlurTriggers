@@ -57,7 +57,13 @@ Vec3 usualPoint(PartName part, const Box& box, const Line& hinge, bool fromInsid
 /// The cabin, which hides what is behind it: from a door, and how high the windows are.
 Box cabinFrom(const Box& door, float top);
 
-/// Whether the car is between a camera and a part that is shut. Both places are in the car.
+/// Does the sight line cross solid bounds before arriving at the target? All positions are in the same frame.
+bool crossesPanel(const Vec3& eye, const Vec3& target, const Box& bounds);
+
+/// Closed side handles only belong to the side of the car the viewer is on. A centred interior camera can use either side.
+bool onFarSide(PartName part, const Vec3& point, const Vec3& camera);
+
+/// Whether the car is between an exterior camera and a shut part. All positions are in the car.
 bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& cabin);
 
 /// Steering wheel, handbrake and so on.

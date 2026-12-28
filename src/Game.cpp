@@ -213,10 +213,14 @@ void Game::forgetTriggersOf(const Car& car)
 Game::Spot Game::findAt(const std::vector<Handle>& handles, const std::vector<Spot>& spots, const Picture& picture)
 {
     const Picture::Pixel pointer = m_pointer.pixel(picture);
-    const auto placeOf = [&spots](const Spot& spot) { return spot ? static_cast<int>(std::ranges::find(spots, spot) - spots.begin()) : -1; };
+    const auto placeOf = [&spots](const Spot& spot) {
+        const auto found = spot ? std::ranges::find(spots, spot) : spots.end();
+        return found != spots.end() ? static_cast<int>(found - spots.begin()) : -1;
+    };
     if (m_used) {
         const float moved = std::hypot(pointer.x - m_usedAt.x, pointer.y - m_usedAt.y);
-        if (moved < 12 * picture.height / 1080 && handles[placeOf(m_used)].isInSight)
+        const int used = placeOf(m_used);
+        if (used >= 0 && moved < 12 * picture.height / 1080 && handles[used].isInSight)
             return m_used;
         m_used = {};
     }
@@ -519,11 +523,16 @@ void Game::paint(const Picture& picture, const std::vector<Handle>& handles, con
         const Car& car = *spots[i].car;
         Car::Active& active = *spots[i];
         const Trigger& trigger = *active.trigger;
+        if (!handles[i].isInSight) {
+            // A part behind the shell loses both its dot and its last bubble on this very frame.
+            active.shown = active.dot = active.pressed = 0;
+            continue;
+        }
         const bool isAt = spots[i] == m_at;
         const bool wasGone = active.shown == 0;
         active.shown = faded(active.shown, isAt, seconds, isAt ? 0.28f : 0.2f);
         active.pressed = faded(active.pressed, false, seconds, 0.3f);
-        active.dot = faded(active.dot, settings.dots && !isAt && isPlaying && m_pointer.isInUse() && handles[i].isInSight, seconds, 0.25f);
+        active.dot = faded(active.dot, settings.dots && !isAt && isPlaying && m_pointer.isInUse(), seconds, 0.25f);
         const std::optional<Picture::Pixel> pixel = picture.pixelOf(handles[i].place);
         if (!pixel || (active.shown == 0 && active.dot == 0))
             continue;
