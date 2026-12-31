@@ -6,6 +6,7 @@
 #include "Clip.hpp"
 #include "Parts.hpp"
 #include "Settings.hpp"
+#include "Shared.hpp"
 #include "Sounds.hpp"
 #include "Together.hpp"
 #include "Triggers.hpp"
@@ -319,6 +320,13 @@ void files(const std::filesystem::path& folder)
     write("BlurTriggers\\bmw_legend.ini", "[Trigger Door]\nReach=0.9\n");
     const Trigger legend = doorOf({"bmw", "bmw_legend"}, {});
     check(legend.reach == 0.9f && legend.size == 3, "a special version of a car has the lines of the usual one, and its own");
+    std::string says = "[Trigger Door]\nReach=0.5\n";
+    own.load({"gtr"}, [&says](const std::string&) { return std::optional(says); });
+    check(!own.hasChanged(), "nothing has changed in the add-on");
+    says.clear();
+    check(!own.hasChanged(), "... nor while an editor writes the file");
+    says = "[Trigger Door]\nReach=0.8\n";
+    check(own.hasChanged(), "new settings in the add-on are noticed");
     std::filesystem::remove_all(folder);
     check(!fileOfAddOn(1, "BlurTriggers.ini"), "without BlurAddOns there are no add-ons");
 }
@@ -602,6 +610,76 @@ void carWithRoof(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
 }
 
+/// Clips and sounds that other add-ons have, and those of the player: BlurAddOns has all of them in one tree. (Here it is only an imitation.)
+void sharedFiles(const std::filesystem::path& folder)
+{
+    using namespace shared;
+    const auto write = [&](const char* file, const char* text) {
+        std::filesystem::create_directories((folder / file).parent_path());
+        std::ofstream(folder / file, std::ios::binary) << text;
+    };
+    const auto writeClip = [&](const char* file) {
+        std::filesystem::create_directories((folder / file).parent_path());
+        std::filesystem::copy_file(CLIP, folder / file);
+    };
+    std::filesystem::remove_all(folder);
+    for (const char* file : {"BlurTriggers\\mine.cycle", "addons\\chiron\\animations\\roof.cycle", "addons\\chiron\\animations\\doors\\left.cycle",
+                             "addons\\hood pack\\animations\\hood.cycle", "addons\\hood pack\\animations\\roof.cycle"})
+        writeClip(file);
+    write("addons\\hood pack\\animations\\bad.cycle", "nothing");
+    write("addons\\chiron\\audio\\motor.wav", "motor of chiron");
+    write("addons\\hood pack\\audio\\metal\\open.wav", "metal");
+    write("addons\\hood pack\\loose.wav", "loose");
+    write("BlurTriggers\\mine.wav", "mine");
+
+    check(!mount(folder / "BlurTriggers") && !isThere(kClips, "hood pack/hood", "") && addOnOf(7).empty(), "without BlurAddOns there is nothing to share");
+    const auto open = reinterpret_cast<void(__cdecl*)(const wchar_t*)>(GetProcAddress(LoadLibraryA(ADDONS), "Open"));
+    open((folder / "addons").c_str());
+    check(mount(folder / "BlurTriggers") && addOnOf(7) == "chiron" && addOnOf(1).empty(), "with it a car knows its add-on");
+
+    check(keyOf(kClips, "Roof", "chiron") == "roof.cycle" && keyOf(kClips, "nothing.CYCLE", "chiron") == "nothing.cycle", "a name can do without its ending");
+    check(keyOf(kClips, "chiron/roof.cycle", "chiron") == "roof.cycle" && keyOf(kClips, "animations/chiron/ROOF", "chiron") == "roof.cycle"
+              && keyOf(kClips, "animations/mine.cycle", "chiron") == "mine.cycle", "a clip that is asked for in two ways is one clip");
+    check(keyOf(kClips, "hood pack/roof", "chiron") == "animations\\hood pack\\roof.cycle", "two clips with the same name are two");
+    check(keyOf(kClips, "animations/roof.cycle", "chiron") == "roof.cycle" && isThere(kClips, "animations/doors/left", "chiron") && !isThere(kClips, "animations/roof.cycle", "")
+              && shared::contentOf(kSounds, "audio/motor.wav", "chiron") == "motor of chiron", "in an add-on a name can begin with the folder in there");
+
+    Files files(folder / "BlurTriggers.asi", {{"motor.wav", "usual"}});
+    files.createSettings("[Trigger Hood]\nPart=Wing Top\nClip=hood pack/hood.cycle\nFunction=open\n[Trigger Roof]\nPart=Wing Top\nClip=roof\nFunction=open\n"
+                         "[Trigger Left]\nPart=Wing Top\nClip=doors/left\nFunction=open\n[Trigger Wrong]\nPart=Wing Top\nClip=hood pack/nothing.cycle\nFunction=open\n"
+                         "[Trigger Bad]\nPart=Wing Top\nClip=hood pack/bad.cycle\nFunction=open\n");
+    Sounds silent;
+    FakeCar fake(7);
+    blur::Element panel{{}, {-0.56f, 0.76f, -0.49f}, {0.56f, 0.86f, 0.47f}};
+    fake.drawn->parts[12].places[10].element = &panel;
+    Car car(10, fake.vehicle, nullptr, files);
+    car.readSettings(silent);
+    check(car.triggers().size() == 3 && car.clips().size() == 4, "triggers can name clips of other add-ons, and of folders further down");
+    check(car.badClips().contains("animations\\hood pack\\bad.cycle"), "one that is broken is tried once");
+    const std::optional<Car::Done> hood = car.animate("Hood Pack/hood", 1, 0, "hood pack/metal/open.wav", silent), same = car.animate("animations/hood pack/hood.cycle", 0.5f, 0, "", silent);
+    check(hood && same && hood->clip == "animations\\hood pack\\hood.cycle" && same->clip == hood->clip && car.clips().size() == 4, "scripts can play them, too");
+    const std::optional<Car::Done> roof = car.animate("hood pack/roof", 1, 0, "", silent);
+    check(roof && roof->clip == "animations\\hood pack\\roof.cycle" && car.clips().size() == 5, "... also one that no trigger names");
+    check(!car.animate("hood pack/nothing", 1, 0, "", silent) && !car.animate("hood pack/bad", 1, 0, "", silent), "... unless there is none");
+
+    files.load({"chiron"}, {}, {}, "chiron");
+    check(files.sound("motor") == "motor of chiron" && files.sound("hood pack/metal/open.wav") == "metal" && files.sound("audio/hood pack/metal/open") == "metal"
+              && files.sound("hood pack/loose") == "loose" && files.sound("mine") == "mine", "sounds of all add-ons can be heard");
+    check(!files.sound("../BlurTriggers.ini") && !files.sound("nobody/open.wav"), "... and nothing else");
+    const auto says = [&](std::string_view kind, const char* name, const char* part) { return whyNot(kind, name, "chiron", "C:\\mine").find(part) != std::string::npos; };
+    check(says(kClips, "hood", "there is no clip hood.cycle: it is neither in the folder animations of the add-on chiron nor in C:\\mine. There is hood pack/hood.cycle")
+              && says(kSounds, "hood pack/creak", "the add-on hood pack has no creak.wav in its folder audio")
+              && says(kSounds, "nobody/open.wav", "no add-on is called nobody, and neither the add-on chiron nor C:\\mine has such a file")
+              && says(kClips, "animations/wing", "there is no clip animations/wing.cycle: it is neither in the folder animations of the add-on chiron nor in C:\\mine"),
+          "whoever names one that isn't there hears where it was looked for");
+
+    open(nullptr);
+    files.load({"chiron"}, {}, {}, addOnOf(7));
+    check(!files.sound("hood pack/metal/open.wav") && files.sound("motor") == "usual" && files.sound("mine") == "mine", "in an online session there are only one's own");
+    check(says(kSounds, "hood pack/open", "in an online session add-ons share nothing"), "... and the log says why");
+    std::filesystem::remove_all(folder);
+}
+
 /// Two players who tell each other what they open.
 void together()
 {
@@ -721,6 +799,7 @@ int main(int count, char** arguments)
     cars(std::filesystem::current_path() / "triggers_test cars");
     panels(std::filesystem::current_path() / "triggers_test panels");
     carWithRoof(std::filesystem::current_path() / "triggers_test roof");
+    sharedFiles(std::filesystem::current_path() / "triggers_test shared");
     together();
     sounds();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);

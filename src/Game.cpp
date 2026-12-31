@@ -2,6 +2,7 @@
 
 #include "Log.hpp"
 #include "Scripts.hpp"
+#include "Shared.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -66,7 +67,7 @@ const blur::NetSession* sessionToTell()
 
 } // namespace
 
-Game::Game(const Files& files) : m_files(files) { info("{} triggers", m_files.load({}, {}).triggers.size()); }
+Game::Game(const Files& files) : m_files(files), m_isShared(shared::mount(files.folder())) { info("{} triggers", m_files.load({}, {}).triggers.size()); }
 
 void Game::onCameras(const blur::Cameras& cameras, float seconds)
 {
@@ -139,6 +140,7 @@ void Game::forgetRace()
     m_requests.clear();
     m_known.clear();
     m_knownClips.clear();
+    m_badClips.clear();
     m_knownHere.clear();
     m_numbers.reset();
 }
@@ -182,6 +184,7 @@ Game::Met& Game::meet(std::uint32_t handle, const blur::Vehicle& vehicle)
     const auto known = std::ranges::find(m_cars, handle, [](const Met& met) { return met.car->handle(); });
     if (known != m_cars.end())
         return *known;
+    m_isShared = m_isShared || shared::mount(m_files.folder()); // now all plugins are there
     Met& met = m_cars.emplace_back(std::make_unique<Car>(handle, vehicle, blur::recordOf(vehicle.number), m_files));
     met.car->readSettings(m_sounds);
     return met;
@@ -273,13 +276,18 @@ void Game::use(Spot spot, const Command* command, Event event, float notches)
         warning("\"{}\": {} can't run, that needs the plugin BlurScriptHook, 0.10 or newer", trigger.name, command->script);
 }
 
-/// The other players of a race see it, too, when they have the plugin.
+/// The other players of a race see it, too, when they have the plugin. What another add-on has isn't sent to them: they don't see such a clip, and
+/// instead of such a sound they hear the usual one.
 void Game::tellOthers(const Car& car, const std::optional<Car::Done>& done)
 {
     const blur::NetSession* session = done && m_current->settings().together ? sessionToTell() : nullptr;
     const std::uint8_t number = session != nullptr ? blur::numberOf(car.handle()) : std::uint8_t{0};
-    if (number != 0)
-        m_together.tell(blur::ownNumber(*session), {number, done->part, done->how, done->amount, done->clip});
+    if (number == 0 || (!done->clip.empty() && !shared::isPlain(done->clip)))
+        return;
+    Opening how = done->how;
+    for (std::string* sound : {&how.sounds.open, &how.sounds.close, &how.sounds.move})
+        sound->erase(0, sound->find_last_of("\\/") + 1);
+    m_together.tell(blur::ownNumber(*session), {number, done->part, how, done->amount, done->clip});
 }
 
 /// What they have moved. It can be a car nobody here has ever sat in: that one gets to know its parts now.
@@ -420,10 +428,22 @@ void Game::readNumbers(const blur::DrawnCar& car, float seconds)
 
 std::optional<Car::Position> Game::positionOf(const std::string& clip) const
 {
-    const auto isSame = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
-    const std::lock_guard lock(m_mutex);
-    const auto known = std::ranges::find_if(m_knownClips, [&](const auto& entry) { return std::ranges::equal(entry.first, clip, isSame); });
-    return known != m_knownClips.end() ? std::optional(known->second) : std::nullopt;
+    std::string addOn;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_knownHere.empty()) // there is no car now
+            return std::nullopt;
+        addOn = m_knownAddOn;
+    }
+    const std::string key = shared::keyOf(shared::kClips, clip, addOn);
+    {
+        const std::lock_guard lock(m_mutex);
+        if (const auto known = std::ranges::find(m_knownClips, key, &std::pair<std::string, Car::Position>::first); known != m_knownClips.end())
+            return known->second;
+        if (m_badClips.contains(key))
+            return std::nullopt;
+    }
+    return shared::isThere(shared::kClips, key, addOn) ? std::optional(Car::Position{}) : std::nullopt; // the car reads it when it is played for the first time
 }
 
 std::optional<Car::Position> Game::positionOf(PartName part) const
@@ -483,6 +503,8 @@ void Game::tellScripts()
             if (const blur::Part& part = car.drawn().parts[kind].places[place]; part.element != nullptr)
                 m_known.push_back({{kind, place}, car.positionOf(part), car.isDrawn(part)});
     m_knownClips = car.clips();
+    m_badClips = car.badClips();
+    m_knownAddOn = car.addOn();
     m_knownHere.clear();
     for (int kind = 0; kind < blur::kKinds; ++kind)
         for (int place = 0; place < blur::kPlaces; ++place)

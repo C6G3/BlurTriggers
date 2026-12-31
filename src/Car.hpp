@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,6 +100,9 @@ public:
     std::optional<Done> animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds);
     /// How far each of its clips has been played, and where it is going.
     std::vector<std::pair<std::string, Position>> clips() const;
+    const std::set<std::string>& badClips() const { return m_badClips; }
+    /// What its add-on is called in the tree with the files of all. Empty: it has none.
+    const std::string& addOn() const { return m_files.addOn(); }
 
     /// A script holds a part: turned around a line in the car, and moved from where it sits otherwise. It stays so until the script says something
     /// else; what the part does besides comes on top. What is missing here stays as it was said last. The line is that of its hinge at first.
@@ -163,7 +167,11 @@ private:
     };
 
     void readClips();
-    const Playing* clipNamed(const std::string& name) const;
+    void addClip(const std::string& key, const std::string& content);
+    std::string keyOfClip(const std::string& name) const;
+    std::string whyNoClip(const std::string& name) const;
+    Playing* clipFor(const std::string& key);
+    const Playing* clipNamed(const std::string& key) const;
     void forgetWhatTheGameHasMoved();
     void moveGoing(float seconds, const Frame& camera, Sounds& sounds);
     void moveClips(float seconds, const Frame& camera, Sounds& sounds);
@@ -184,7 +192,8 @@ private:
     std::vector<const blur::Part*> m_panels; ///< opaque body panels, not transparent windows; bounds are read in their displayed frames
     std::vector<Active> m_active;
     std::map<blur::Part*, Going, std::less<>> m_going;
-    std::map<std::string, Playing> m_clips; ///< by their names, in small letters
+    std::map<std::string, Playing> m_clips; ///< by their names, in small letters, or by their places (shared::keyOf). Those of others when they are needed
+    std::set<std::string> m_badClips;       ///< those that can't be used
     std::map<blur::Part*, Way, std::less<>> m_held; ///< by a script
     std::map<std::string, std::vector<std::string>> m_labels; ///< by the names of the triggers, in small letters
     std::map<std::string, Humming> m_humming; ///< by the names of their files, in small letters

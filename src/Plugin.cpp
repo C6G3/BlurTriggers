@@ -1,5 +1,5 @@
 // BlurTriggers.asi: a plugin for Blur (2010, PC) that lets one open doors and lids with the mouse, and click what else has a
-// trigger. An .asi file is an ordinary DLL; the ASI loader (dinput8.dll) loads it into the game and calls InitializeASI().
+// trigger. An .asi file is an ordinary DLL; the ASI loader (winmm.dll) loads it into the game and calls InitializeASI().
 
 #include "AddOn.hpp"
 #include "Game.hpp"
@@ -7,6 +7,7 @@
 #include "Guard.hpp"
 #include "Hook.hpp"
 #include "Log.hpp"
+#include "OnlineLock.hpp"
 #include "resource.h"
 #include "version.h"
 
@@ -115,6 +116,9 @@ void start()
         && triggers::hook(blur::address::kHearOnce, &onHearOnce, g_hearOnce)
         && triggers::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         triggers::info("ready");
+        if (!onlinelock::install([](std::uintptr_t place, auto* detour, auto*& original) { return triggers::hook(place, detour, original); },
+                                 [](const std::string& line) { triggers::info("{}", line); }))
+            triggers::warning("The menu can't say that there is no online play with plugins.");
         return;
     }
     g_game = nullptr;

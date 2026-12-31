@@ -41,7 +41,8 @@ using BuiltIn = std::map<std::string, std::string_view>;
 
 /// The files with settings, sounds and clips. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
 /// BlurTriggers.ini of its own, a folder "audio" with sounds and a folder "animations" with clips. The player can make a folder BlurTriggers
-/// next to the plugin, with settings for a single car, such as chiron.ini, sounds that take the place of those in the plugin, and clips.
+/// next to the plugin, with settings for a single car, such as chiron.ini, sounds that take the place of those in the plugin, and clips. And there are
+/// the clips and sounds of all other add-ons, by names like "chiron/roof.cycle", see Shared.hpp. The ending can always be left out.
 class Files {
 public:
     Files(const std::filesystem::path& pluginFile, BuiltIn builtIn);
@@ -51,22 +52,30 @@ public:
     void createSettings(std::string_view text) const;
 
     /// Reads the settings for a car: its names in the game, such as "bmw_m3e92_drift", the most exact one last, and what it
-    /// brings along. Without a name: only what counts for all.
-    Settings load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn = {});
-    /// Has anybody written to the settings next to the plugin since then?
+    /// brings along; `addOn` is the name of its add-on in the tree. Without a name: only what counts for all.
+    Settings load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn = {}, std::string addOn = {});
+    /// Has anybody written to the settings since then, next to the plugin or in the add-on of the car?
     bool hasChanged() const;
     /// The content of a .wav file, for the car that was loaded. Nothing when there is none of this name.
     std::optional<std::string> sound(const std::string& name) const;
     /// The clips there are for that car: name, in small letters, and content.
     std::map<std::string, std::string> clips() const;
+    /// One more, by what shared::keyOf() calls it.
+    std::optional<std::string> clip(const std::string& key) const;
+
+    const std::string& addOn() const { return m_addOn; }
+    /// The player's own.
+    const std::filesystem::path& folder() const { return m_folder; }
 
 private:
     std::filesystem::path m_settings, m_folder;
     BuiltIn m_builtIn;
     std::vector<std::filesystem::path> m_ofCar; ///< also those that aren't there: they may come
     std::vector<std::filesystem::file_time_type> m_written;
+    std::string m_fromAddOn; ///< what its settings said
     OfAddOn m_ofAddOn;
     FolderOfAddOn m_folderOfAddOn;
+    std::string m_addOn; ///< what the add-on of the car is called in the tree
 };
 
 } // namespace triggers

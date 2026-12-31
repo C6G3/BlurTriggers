@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +122,7 @@ private:
     void trace(const Picture& picture, const std::vector<Handle>& handles, const std::vector<Spot>& spots);
 
     Files m_files;
+    bool m_isShared; ///< others find the player's clips and sounds in the tree of BlurAddOns
     Input m_input;
     Pointer m_pointer;
     Painter m_painter;
@@ -162,7 +164,9 @@ private:
     std::vector<Car::Order> m_orders;
     std::vector<Request> m_requests;
     std::vector<Known> m_known; ///< the parts of the car that scripts mean
-    std::vector<std::pair<std::string, Car::Position>> m_knownClips; ///< and its clips
+    std::vector<std::pair<std::string, Car::Position>> m_knownClips; ///< and its clips, by their keys
+    std::set<std::string> m_badClips;                                ///< ... and those that can't move it
+    std::string m_knownAddOn;                                        ///< and what its add-on is called
     std::vector<PartName> m_knownHere; ///< the parts of the one he sits in
     std::optional<Numbers> m_numbers;
     Vec3 m_velocity;                   ///< in the picture before

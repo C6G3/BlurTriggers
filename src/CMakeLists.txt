@@ -14,6 +14,7 @@ add_library(blur_triggers STATIC
     Parts.cpp
     Scripts.cpp
     Settings.cpp
+    Shared.cpp
     Sounds.cpp
     Together.cpp
     Triggers.cpp)

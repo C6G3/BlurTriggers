@@ -3,6 +3,7 @@
 #include "AddOn.hpp"
 #include "Keys.hpp"
 #include "Log.hpp"
+#include "Shared.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -130,6 +131,9 @@ std::filesystem::file_time_type timeOf(const std::filesystem::path& file)
     const std::filesystem::file_time_type time = std::filesystem::last_write_time(file, missing);
     return missing ? std::filesystem::file_time_type{} : time;
 }
+
+/// What an add-on says about its car. Nothing when it says nothing.
+std::string settingsIn(const OfAddOn& addOn) { return addOn ? addOn("BlurTriggers.ini").value_or("") : ""; }
 
 /// Reads the lines of one section, and says what is wrong with them.
 class Reader {
@@ -372,11 +376,12 @@ void Files::createSettings(std::string_view text) const
         warning("{} can't be written", m_settings.string());
 }
 
-Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn)
+Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn, std::string addOn)
 {
     const auto isPlain = [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-' || c == ' ' || c == '.'; };
     m_ofAddOn = std::move(ofAddOn);
     m_folderOfAddOn = std::move(folderOfAddOn);
+    m_addOn = std::move(addOn);
     m_ofCar.clear();
     for (const std::string& name : names)
         if (!name.empty() && std::ranges::all_of(name, isPlain) && name.front() != '.')
@@ -384,8 +389,7 @@ Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, Fol
 
     m_written = {timeOf(m_settings)};
     std::vector<std::string> texts{contentOf(m_settings).value_or("")};
-    if (m_ofAddOn)
-        texts.push_back(m_ofAddOn("BlurTriggers.ini").value_or(""));
+    texts.push_back(m_fromAddOn = settingsIn(m_ofAddOn));
     for (const std::filesystem::path& file : m_ofCar) {
         m_written.push_back(timeOf(file));
         texts.push_back(contentOf(file).value_or(""));
@@ -398,21 +402,29 @@ bool Files::hasChanged() const
     std::vector<std::filesystem::file_time_type> now{timeOf(m_settings)};
     for (const std::filesystem::path& file : m_ofCar)
         now.push_back(timeOf(file));
-    return now != m_written;
+    if (now != m_written)
+        return true;
+    const std::string fromAddOn = settingsIn(m_ofAddOn); // an editor that writes it empties it first
+    return !fromAddOn.empty() && fromAddOn != m_fromAddOn;
 }
 
 std::optional<std::string> Files::sound(const std::string& name) const
 {
-    if (name.empty() || name.find_first_of("\\/:") != std::string::npos) // it would lead somewhere else
-        return std::nullopt;
+    const std::string file = shared::withEnding(shared::kSounds, name);
+    if (!shared::isPlain(file)) // it is in a folder further down, or in another add-on
+        return shared::contentOf(shared::kSounds, file, m_addOn);
     for (const char* folder : {"audio\\", "trigger sounds\\"}) // until 0.3 they had a folder of their own
-        if (std::optional<std::string> content = m_ofAddOn ? m_ofAddOn(folder + name) : std::nullopt)
+        if (std::optional<std::string> content = m_ofAddOn ? m_ofAddOn(folder + file) : std::nullopt)
             return content;
-    if (std::optional<std::string> content = contentOf(m_folder / std::u8string(name.begin(), name.end())))
+    if (std::optional<std::string> content = shared::contentOf(shared::kSounds, file, m_addOn))
         return content;
-    const auto found = m_builtIn.find(lowered(name));
+    if (std::optional<std::string> content = contentOf(m_folder / std::u8string(file.begin(), file.end())))
+        return content;
+    const auto found = m_builtIn.find(lowered(file));
     return found != m_builtIn.end() ? std::optional(std::string(found->second)) : std::nullopt;
 }
+
+std::optional<std::string> Files::clip(const std::string& key) const { return shared::contentOf(shared::kClips, key, m_addOn); }
 
 std::map<std::string, std::string> Files::clips() const
 {

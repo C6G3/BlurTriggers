@@ -1,104 +1,132 @@
 # BlurTriggers
 
-Open the doors, the bonnet and the boot of your car in Blur (2010, PC) with the mouse. No file of the game is changed.
+BlurTriggers is a plugin for Blur (2010, PC). With it, you click on the car to open the doors, the bonnet and the boot. It does not change the files of
+the game.
 
-![Opening the door and the bonnet of a Bugatti Chiron, and a Viper with everything open](docs/triggers.jpg)
+![A pointer on the door of a car, and a car with its doors, its bonnet and its boot open](docs/triggers.jpg)
 
-## In the game
+These words have a special meaning in the guides:
 
-In a race, move the mouse: a pointer appears, and small dots show what can be opened. Bring the pointer close to one of them, and
-a bubble says what it does.
-
-| | |
+| Word | Meaning |
 | --- | --- |
-| **left click** | opens it, or shuts it again |
-| **mouse wheel** | the same, bit by bit |
+| **trigger** | A point on a car that you can click. |
+| **add-on** | A folder, or one `.pak` file, with new items for the game, for example a new car. See [BlurAddOns](https://github.com/C6G3/BlurAddOns). |
+| `[game folder]` | The folder that contains `Blur.exe`. |
 
-That goes for doors, bonnet, boot, side windows and mirrors, in the game's own cars and in new ones, standing or at full speed,
-and you hear them. When a crash has loosened something, a click fastens it again. Three seconds after you have left the mouse
-alone, the pointer is gone.
+## How to use it
 
-**Your own car** is always ready for that, also when you stand beside it or sit in another one. **Other cars** are once you have sat in
-them, and for a minute after you have left. What you have opened stays open until you shut it, whichever car it is, as long as the race
-lasts.
+Move the mouse during a race. A pointer shows, and small points show which parts you can open. When the pointer is near a point, you see what a click does.
 
-**Some new cars can do more:** a roof that folds itself away, for example. Point at it and click, as with a door. Or knobs that you turn
-with the mouse wheel and press with a click: the bubble shows both. The fan of the climate blows as hard as you set it, and you hear it.
-
-**The steering wheel turns** with the driver's hands, in every car. In the game itself it stands still.
-
-**With other players** in your local network, everybody who has this plugin sees and hears what the others open: on their own
-cars, and on yours when they ride along with you. For that everybody should have 0.4 or newer. Online only you see your doors open.
-
-With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera) you can look around your car while the right mouse button is
-held, and sit in it: the doors open from inside, too. With its version 0.3 or newer you can also get out, walk around your car, and get
-into others.
-
-## Install
-
-1. Close Blur and unpack the zip into `[game folder]`, the folder where `Blur.exe` is. If Windows asks whether to replace
-   `dinput8.dll`, say yes.
-2. Start the game.
-
-That's all. These are there now:
-
-| | |
+| You do this | Result |
 | --- | --- |
-| `[game folder]\dinput8.dll` | the ASI loader, which loads plugins into the game |
-| `[game folder]\scripts\BlurTriggers.asi` | the plugin, with its sounds |
-| `[game folder]\scripts\BlurTriggers.ini` | your settings. The plugin writes this file when the game starts for the first time |
+| click with the left button | The part opens. The subsequent click closes it. |
+| turn the mouse wheel | The part opens or closes in small steps. |
+| do nothing for 3 seconds | The pointer goes away. |
 
-An update goes the same way, and your settings stay.
+| Subject | Data |
+| --- | --- |
+| **Parts** | Doors, bonnet (hood), boot (trunk), side windows and mirrors. This is possible in all cars, also while you drive. |
+| **Damage** | If a collision released a part, a click attaches it again. |
+| **Which cars** | Your own car at all times. A different car after you sat in it, and for one minute after you go out. |
+| **Hidden parts** | You cannot click a closed part on the other side of the car. Go to that side. |
+| **Steering wheel** | It turns with the hands of the driver in all cars. In the game without this plugin, it does not move. |
+| **New cars** | Add-on cars can have more triggers: a roof that opens, knobs and buttons. |
 
-You need version 1.2 of Blur. To take the plugin out again, delete everything called `BlurTriggers` in `[game folder]\scripts`.
+With [BlurAdvancedCamera](https://github.com/C6G3/BlurAdvancedCamera), you can sit in the car, go out of it, and walk around it.
+
+## Install the plugin
+
+Version 1.2 of Blur is necessary.
+
+1. Download the newest `BlurTriggers-….zip` from the [Releases](https://github.com/C6G3/BlurTriggers/releases) page.
+2. Close Blur.
+3. Unzip the file into `[game folder]`.
+4. If Windows shows a message about `winmm.dll`, replace this file.
+5. Start Blur.
+
+To install a newer version, do the same steps. Your settings stay.
+Versions before 0.6 used the name `dinput8.dll` for `winmm.dll`. If no other mod uses `dinput8.dll`, delete this file.
+
+> [!NOTE]
+> The download of [BlurScriptHook](https://github.com/C6G3/BlurScriptHook) contains this plugin and four other plugins. If you installed it, this
+> plugin is in your game.
+
+| File | Function |
+| --- | --- |
+| `[game folder]\winmm.dll` | Loads plugins into the game. This is the 32-bit version of Ultimate ASI Loader. |
+| `[game folder]\scripts\BlurTriggers.asi` | The plugin with its sounds. |
+| `[game folder]\scripts\BlurTriggers.ini` | Your settings. The plugin makes this file when the game starts for the first time. |
+
+To remove the plugin, delete all files in `[game folder]\scripts` that start with `BlurTriggers`.
 
 ## Settings
 
-Open `[game folder]\scripts\BlurTriggers.ini` with any text editor. Every line is explained in there: how large and how fast the
-pointer is and how long it stays, the dots, how loud everything is, how long other cars stay ready after you have left them, whether
-other players see what you open, whether the steering wheel turns, and for every trigger its text, its colour, its size and its place. You can change that while the game runs: save the file, go back into the game, and it is done.
+Open `[game folder]\scripts\BlurTriggers.ini` with a text editor. You can change it while the game runs: save the file, and go back to the game.
 
-**Other sounds:** make a folder `[game folder]\scripts\BlurTriggers`, and put a `.wav` file into it that has the name of the one it
-shall replace, for example `door open.wav`. The names are in the settings.
+| Line | Function | Usual value |
+| --- | --- | --- |
+| `HideAfter=` | The time in seconds until the pointer goes away. `0`: it stays. | `3.0` |
+| `Speed=` | The speed of the pointer. | `1.0` |
+| `Size=` | The dimensions of the pointer. | `1.0` |
+| `Middle=` | `1`: the center of the screen is the pointer. | `0` |
+| `Dots=` | `1`: small points show what you can click. | `1` |
+| `Volume=` | The volume of all sounds, from 0 to 1. | `0.8` |
+| `StayAwake=` | The time in seconds that you can click a car after you go out of it. | `60` |
+| `Together=` | `1`: other players in your local network see what you open, and you see what they open. | `1` |
+| `SteeringWheel=` | `1`: the steering wheel turns. | `1` |
 
-**Something else than opening:** with [BlurScriptHook](https://github.com/C6G3/BlurScriptHook) 0.10 or newer, a trigger can run a
-function of one of your Lua scripts, and that can be anything.
+After these lines, the file contains all triggers.
 
-**New cars:** a car for [BlurAddOns](https://github.com/C6G3/BlurAddOns) can bring triggers, sounds and movements of its own. They
-count for this car only, and what it doesn't say is as in every other car. Take BlurAddOns 0.14 or newer for that.
+## Make your own triggers
 
-## Good to know
+| You want to | See |
+| --- | --- |
+| make a trigger: a button, a knob, a roof that opens | [Make triggers](docs/MODDING.md), with six full examples |
+| use a different sound | [Your own sounds](docs/MODDING.md#your-own-sounds) |
+| run your own function when you click | [Example 3](docs/MODDING.md#example-3-a-button-that-runs-your-function) and [Write scripts](https://github.com/C6G3/BlurScriptHook/blob/main/docs/MODDING.md) |
+| give triggers to your own car | [Make an add-on car](https://github.com/C6G3/BlurAddOns/blob/main/docs/MAKE-A-CAR.md) |
+| find a function | [List of all functions](https://c6g3.github.io/BlurScriptHook/#helpers), group "Your car" |
 
-- **What is on the far side of the car stays hidden** while it is shut: the left door's dot doesn't show through the car when you
-  stand at the right door, and the bonnet doesn't show from behind. Walk around, and it is there. What is open shows from both sides, so you
-  can shut it again from either seat. The plugin uses the outlines of the cabin and panels, so curved edges are approximate.
-- Nobody else needs the plugin for a race with you. Players who don't have it see all doors shut.
-- What a trigger does with a script happens on your own PC, except for the doors that the script opens. In a race online BlurScriptHook
-  doesn't run scripts; your doors work there, but the plugin tells the other players nothing. The servers belong to others, who are strict
-  about cheating, and nobody shall lose his account over a door.
-- Doors and lids are tried with two players on a local network. If you play with more, please
-  [say how it went](https://github.com/C6G3/BlurTriggers/issues).
-- The game itself leaves out the side window next to the driver of your car, so there is nothing to click there.
-- In some cars a lid turns around a point a little beside its edge. That is where the game has its hinge; it never opens that wide
-  by itself.
+## With other players
 
-## If something is wrong
+| Where you play | What occurs |
+| --- | --- |
+| local network | All players who have this plugin see and hear what the others open. Version 0.4 or newer is necessary on all PCs. A player without the plugin sees closed doors. |
+| online | Not possible while plugins are active. See [Online play](#online-play). |
 
-Look into `[game folder]\scripts\BlurTriggers.log`. The plugin writes it anew whenever the game starts.
+## Online play
 
-- **There is no such file:** the plugin wasn't loaded. Take `dinput8.dll` from the zip once more, it belongs next to `Blur.exe`.
-  Blur is a 32-bit game; with a 64-bit `dinput8.dll` nothing happens at all.
-- **"This is not the Blur.exe the plugin was made for":** the game isn't version 1.2. The plugin stays switched off then.
-- **A trigger does nothing:** the log says why, for example that there is no such script, or no such function in it.
-- **Something else?** [Write it down here](https://github.com/C6G3/BlurTriggers/issues), with the log.
+You cannot play online while plugins are active. If you select **online** in the multiplayer menu, Blur shows this message:
+
+![The message "ASI loader detected" in the menu of Blur](docs/online.jpg)
+
+To play online:
+
+1. Close Blur.
+2. In `[game folder]`, change the name `winmm.dll` to `winmm.dll.bak`. All plugins are then off.
+3. Start Blur.
+
+To use the plugins again, close Blur, and remove `.bak` from the name. Single player, split-screen and the local network are always possible.
+
+## If something is incorrect
+
+First, open `[game folder]\scripts\BlurTriggers.log`. The plugin writes this file again each time the game starts.
+
+| What you see | Cause | What you do |
+| --- | --- | --- |
+| There is no log file. | The game did not load the plugin. | Put `winmm.dll` from the zip file next to `Blur.exe` again. Blur is a 32-bit program. A 64-bit `winmm.dll` does not work. |
+| "This is not the Blur.exe the plugin was made for" | Your game does not have version 1.2. | Install version 1.2 of Blur. |
+| A trigger does nothing. | The log tells you the cause. | See [If a trigger does not work](docs/MODDING.md#if-a-trigger-does-not-work). |
+| There is no trigger for the window next to the driver. | The game does not show this window in your own car. | This is correct. |
+
+If this does not help you, [write to us](https://github.com/C6G3/BlurTriggers/issues), and add the log file.
 
 ## Thanks
 
-[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip
-([licence](third_party/ultimate-asi-loader/LICENSE.txt)), [TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook
-([licence](third_party/minhook/LICENSE.txt)), and Joseph SARDIN for the recordings behind the sounds, which he
-gives away for any use at [bigsoundbank.com](https://bigsoundbank.com). The makers of BeamNG.drive had the idea of clicking things in
-a car long before.
+- [ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) made Ultimate ASI Loader, the `winmm.dll` in the zip file
+  ([license](third_party/ultimate-asi-loader/LICENSE.txt)).
+- [TsudaKageyu](https://github.com/TsudaKageyu/minhook) made MinHook ([license](third_party/minhook/LICENSE.txt)).
+- Joseph SARDIN recorded the sounds. You can use his recordings for all purposes: [bigsoundbank.com](https://bigsoundbank.com).
+- The programmers of BeamNG.drive had the first idea to click on a car.
 
-Blur belongs to Activision. This project contains no files of the game. To build the plugin yourself, see
-[docs/BUILDING.md](docs/BUILDING.md).
+Blur is the property of Activision. This project contains no files of the game. To build the plugin, see [docs/BUILDING.md](docs/BUILDING.md).

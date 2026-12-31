@@ -2,6 +2,7 @@
 
 #include "AddOn.hpp"
 #include "Log.hpp"
+#include "Shared.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -116,19 +117,22 @@ void Car::readSettings(Sounds& sounds)
         }
     }
     m_settings = m_files.load(names, [car = m_number](const std::string& file) { return fileOfAddOn(car, file); },
-                              [car = m_number](const std::string& folder) { return folderOfAddOn(car, folder); });
+                              [car = m_number](const std::string& folder) { return folderOfAddOn(car, folder); }, shared::addOnOf(m_number));
     if (m_settings.trace)
         info("car {} \"{}\", cabin {:.2f} {:.2f} {:.2f} to {:.2f} {:.2f} {:.2f}", m_number, names.empty() ? "" : names.back(), m_cabin.low.x,
              m_cabin.low.y, m_cabin.low.z, m_cabin.high.x, m_cabin.high.y, m_cabin.high.z);
     sounds.forget(soundOf("")); // they may have changed, too
     readClips();
-    for (const Trigger& trigger : m_settings.triggers) {
+    for (Trigger& trigger : m_settings.triggers) {
         const auto isThis = [&](const std::string& car) { return car == std::to_string(m_number) || std::ranges::find(names, car) != names.end(); };
         if (!trigger.cars.empty() && std::ranges::none_of(trigger.cars, isThis))
             continue;
-        if (!trigger.clip.empty() && clipNamed(trigger.clip) == nullptr) {
-            warning("\"{}\" is left out: this car has no clip {}", trigger.name, trigger.clip);
-            continue;
+        if (!trigger.clip.empty()) {
+            const std::string asked = std::exchange(trigger.clip, keyOfClip(trigger.clip));
+            if (clipFor(trigger.clip) == nullptr) {
+                warning("\"{}\" is left out: {}", trigger.name, m_badClips.contains(trigger.clip) ? asked + " can't move this car" : whyNoClip(asked));
+                continue;
+            }
         }
         Active active;
         active.trigger = &trigger;
@@ -338,7 +342,7 @@ void Car::prepare(const std::string& sound, Sounds& sounds) const
         return;
     const std::optional<std::string> content = m_files.sound(sound);
     if (!content)
-        warning("there is no sound {}", sound);
+        warning("{}", shared::whyNot(shared::kSounds, sound, m_files.addOn(), m_files.folder()));
     sounds.add(soundOf(sound), content.value_or(""));
 }
 
@@ -497,54 +501,77 @@ void Car::readClips()
     if (std::ranges::any_of(m_clips, [](const auto& entry) { return !entry.second.isAtBeginning(); })) // one of them is being used
         return;
     m_clips.clear();
-    for (const auto& [name, content] : m_files.clips()) {
-        try {
-            Playing playing{.clip = Clip(content), .moves = {}, .position = {}, .seconds = 1, .sound = {}};
-            const std::vector<Clip::Track>& tracks = playing.clip.tracks();
-            std::string others;
-            for (std::size_t i = 0; i < tracks.size(); ++i) {
-                const std::optional<PartName> part = partCalled(tracks[i].part());
-                blur::Part* moved = part ? partIn(*m_drawn, *part) : nullptr;
-                if (moved != nullptr && tracks[i].moves())
-                    playing.moves.push_back({moved, i});
-                else if (tracks[i].moves())
-                    others += (others.empty() ? "" : ", ") + tracks[i].part();
-            }
-            if (!others.empty())
-                warning("{} also moves {}, which this car hasn't got as a part that can move", name, others);
-            if (playing.moves.empty())
-                warning("{} moves nothing in this car", name);
-            else
-                m_clips.emplace(name, std::move(playing));
-        } catch (const std::exception& error) {
-            warning("the clip {} can't be used: {}", name, error.what());
-        }
-    }
+    m_badClips.clear();
+    for (const auto& [name, content] : m_files.clips())
+        addClip(name, content);
 }
 
-const Car::Playing* Car::clipNamed(const std::string& name) const
+/// `key` is as in m_clips. What can't be used is only tried once.
+void Car::addClip(const std::string& key, const std::string& content)
 {
-    const auto found = m_clips.find(lowered(name));
+    try {
+        Playing playing{.clip = Clip(content), .moves = {}, .position = {}, .seconds = 1, .sound = {}};
+        const std::vector<Clip::Track>& tracks = playing.clip.tracks();
+        std::string others;
+        for (std::size_t i = 0; i < tracks.size(); ++i) {
+            const std::optional<PartName> part = partCalled(tracks[i].part());
+            blur::Part* moved = part ? partIn(*m_drawn, *part) : nullptr;
+            if (moved != nullptr && tracks[i].moves())
+                playing.moves.push_back({moved, i});
+            else if (tracks[i].moves())
+                others += (others.empty() ? "" : ", ") + tracks[i].part();
+        }
+        if (!others.empty())
+            warning("{} also moves {}, which this car hasn't got as a part that can move", key, others);
+        if (!playing.moves.empty()) {
+            m_clips.emplace(key, std::move(playing));
+            return;
+        }
+        warning("{} moves nothing in this car", key);
+    } catch (const std::exception& error) {
+        warning("the clip {} can't be used: {}", key, error.what());
+    }
+    m_badClips.insert(key);
+}
+
+std::string Car::keyOfClip(const std::string& name) const { return shared::keyOf(shared::kClips, name, m_files.addOn()); }
+
+std::string Car::whyNoClip(const std::string& name) const { return shared::whyNot(shared::kClips, name, m_files.addOn(), m_files.folder()); }
+
+const Car::Playing* Car::clipNamed(const std::string& key) const
+{
+    const auto found = m_clips.find(key);
+    return found != m_clips.end() ? &found->second : nullptr;
+}
+
+/// Reads it when it is one that this car only borrows, and somebody asks for it for the first time. Null when there is none, or when it can't be used.
+Car::Playing* Car::clipFor(const std::string& key)
+{
+    if (!m_clips.contains(key) && !m_badClips.contains(key))
+        if (const std::optional<std::string> content = m_files.clip(key))
+            addClip(key, *content);
+    const auto found = m_clips.find(key);
     return found != m_clips.end() ? &found->second : nullptr;
 }
 
 std::optional<Car::Done> Car::animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds)
 {
     constexpr float kShortest = 0.05f; // seconds
-    const auto found = m_clips.find(lowered(clip));
-    if (found == m_clips.end())
+    const std::string key = keyOfClip(clip);
+    Playing* const found = clipFor(key);
+    if (found == nullptr)
         return std::nullopt;
-    Playing& playing = found->second;
+    Playing& playing = *found;
     prepare(sound, sounds);
     playing.position.aim = std::clamp(amount, 0.0f, 1.0f);
     playing.seconds = std::max(seconds > 0 ? seconds : playing.clip.seconds(), kShortest);
     playing.sound = sound;
-    return Done{{}, {{}, playing.seconds, {"", "", sound}}, playing.position.aim, found->first};
+    return Done{{}, {{}, playing.seconds, {"", "", sound}}, playing.position.aim, key};
 }
 
 std::optional<Car::Done> Car::animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds)
 {
-    const Playing* playing = clipNamed(clip);
+    const Playing* playing = clipFor(keyOfClip(clip));
     if (playing == nullptr)
         return std::nullopt;
     const float aim = playing->position.aim;

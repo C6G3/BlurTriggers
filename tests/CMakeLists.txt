@@ -6,7 +6,13 @@ add_test(NAME triggers COMMAND triggers_test)
 target_compile_definitions(triggers_test PRIVATE
     FIRST_SETTINGS="${PROJECT_SOURCE_DIR}/src/BlurTriggers.ini"
     CLIP="${CMAKE_CURRENT_SOURCE_DIR}/roof.cycle"
-    SOUNDS="${PROJECT_SOURCE_DIR}/sounds")
+    SOUNDS="${PROJECT_SOURCE_DIR}/sounds"
+    ADDONS="$<TARGET_FILE:fake_BlurAddOns>")
+# Another plugin that this one asks for the files of add-ons.
+add_library(fake_BlurAddOns MODULE FakeAddOns.cpp)
+target_link_libraries(fake_BlurAddOns PRIVATE project_options)
+set_target_properties(fake_BlurAddOns PROPERTIES OUTPUT_NAME BlurAddOns SUFFIX .asi)
+add_dependencies(triggers_test fake_BlurAddOns)
 
 # Draws bubbles, points and the pointer into pictures, to look at them: drawings_test [folder]
 add_executable(drawings_test DrawingsMain.cpp)

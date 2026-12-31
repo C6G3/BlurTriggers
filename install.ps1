@@ -3,7 +3,7 @@
 #   .\install.ps1 -Game "[game folder]"             the folder where Blur.exe is
 #   .\install.ps1 -Game "[game folder]" -Remove     takes it out
 #
-# Next to Blur.exe, only the folder "scripts" is touched, and dinput8.dll when there is none that works. Your settings stay
+# Next to Blur.exe, only the folder "scripts" is touched, and winmm.dll when there is none that works. Your settings stay
 # as they are.
 
 param(
@@ -52,12 +52,12 @@ New-Item $scripts -ItemType Directory -Force | Out-Null
 Copy-Item (Join-Path $source "BlurTriggers.asi") $scripts -Force
 Write-Host "copied   $(Join-Path $scripts 'BlurTriggers.asi')"
 
-$loader = Join-Path $Game "dinput8.dll" # what loads plugins into the game. A 64-bit one can't
+$loader = Join-Path $Game "winmm.dll" # what loads plugins into the game. A 64-bit one can't
 if ((Test-Path $loader) -and (Get-Bits $loader) -eq 32) {
     Write-Host "kept     $loader"
 }
 else {
-    Copy-Item (Join-Path $PSScriptRoot "dist\dinput8.dll") $loader -Force
+    Copy-Item (Join-Path $PSScriptRoot "dist\winmm.dll") $loader -Force
     Write-Host "copied   $loader"
 }
 Write-Host "`nStart Blur. In a race, move the mouse to a door of your car."

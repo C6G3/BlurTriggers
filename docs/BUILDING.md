@@ -1,70 +1,151 @@
-# Building BlurTriggers
+# Build BlurTriggers
 
-You need Visual Studio 2022 with "Desktop development with C++". In PowerShell, in the folder of the project:
+This guide is for developers. A player does not build the plugin: the [Releases](https://github.com/C6G3/BlurTriggers/releases) contain all files.
 
+`[game folder]` is the folder that contains `Blur.exe`.
+
+## Build and install
+
+Visual Studio 2022 with **Desktop development with C++** is necessary.
+
+1. Open PowerShell in the folder of the project.
+2. Build the plugin:
+
+   ```powershell
+   .\build.ps1 -Test
+   ```
+
+   The plugin and the ASI loader are then in the folder `dist`. With `-Test`, a program also examines all functions that operate without the game.
+3. Close the game.
+4. Put the files into the game:
+
+   ```powershell
+   .\install.ps1 -Game "[game folder]"
+   ```
+
+To remove the plugin, close the game, and use this command:
+
+```powershell
+.\install.ps1 -Game "[game folder]" -Remove
 ```
-.\build.ps1                                 builds the plugin and gets the ASI loader, both into the folder dist
-.\build.ps1 -Test                           also tries everything that works without the game
-.\install.ps1 -Game "[game folder]"         puts them into the game (close it first)
-.\install.ps1 -Game "[game folder]" -Remove takes the plugin out again
-```
 
-Everything has to be 32-bit, like the game; the build refuses anything else.
+The game is a 32-bit program. Thus all files must be 32-bit. If a file is not 32-bit, the build stops with an error.
 
-GitHub builds every push in the same way. A tag such as `v0.1.0` makes a release out of it, with the text from `docs/releases`.
+## How the plugin operates
 
-## How it works
+### Parts that open
 
-- **Opening:** a car consists of parts, and each has a small matrix that says where it sits, in the car or in the part it hangs on.
-  From it the game works out for every picture where the part is. The plugin turns that matrix around the part's hinge, or moves
-  it, and whatever hangs on the part comes along: mirror, window and lamp of a door, for example.
-- **Hinges** are in the data of every car, because parts rattle after a crash. For lids they are right. Doors get one of the
-  plugin's own, upright and just inside of their front edge.
-- **Several cars:** whatever is open belongs to its car (`src/Car`) and stays in its mind, also while nobody can use its triggers. The
-  player's own car always listens, the one he sits in as well, and any other for some time after he has left it. A car is forgotten
-  when the game no longer has it, so at the end of a race nothing of it is left. What a script does with a part means the car whose
-  trigger has run it, or else the one he sits in.
-- **Other players:** what somebody opens is told to the PCs of all others, through the game's own connection between them, and happens there
-  as well: which car of the race, which part, how it goes and how far (`src/Together`). It is said a few times within some seconds, because a
-  message may get lost, and every movement of a part has a number, so that the last one counts on all PCs. The game itself does nothing with
-  such messages, so nobody needs the plugin. Online nothing is told: the constant `kTellsOnline` in `src/Game.cpp`.
-- **Loose parts** are moved by the game's physics. The plugin can let go of a part and fasten it with the two functions the game
-  has for that.
-- **The pointer:** Windows tells the game's window about every movement of the mouse, and the plugin reads along. From the camera
-  it knows the line of sight through the pointer, and how far each trigger is away from it. A trigger that the car itself hides
-  can't be used; what else stands in between doesn't count.
-- **What one sees** is drawn onto the finished picture with the game's own Direct3D 9 device. The drawings are worked out in
-  memory, so there are no picture files.
-- **The sounds** are inside the plugin. Direct Sound plays them, louder when the part is near, and from its side.
+A car has many parts. Each part has a matrix with its position in the car, or in the part to which it is attached. The game uses these matrices for
+each picture. To open a part, the plugin turns its matrix around the hinge, or moves it. All items that are attached to the part move with it, for
+example the mirror, the window and the lamp of a door.
 
-With `Trace=1` under `[General]` in the ini, the plugin writes once a second into its log where everything is.
+The data of each car contains hinges, because parts move after a crash. The plugin uses these hinges for lids. A door gets a hinge from the plugin:
+it is vertical, and immediately behind the front edge of the door.
 
-## Other plugins
+The physics of the game moves loose parts. The game has two functions that make a part loose and attach it again. The plugin uses them.
 
-| | |
+### More than one car
+
+`src/Car` contains the triggers and the open parts of one car. The plugin keeps this data until the game removes the car, for example at the end of a
+race. You can use the triggers of these cars:
+
+- the car of the player
+- the car in which the player sits
+- a car that the player left a short time before
+
+A script changes the car whose trigger started it. If no trigger started the script, it changes the car in which the player sits.
+
+### Other players in a local network
+
+When a player opens a part, the plugin tells the other PCs. It uses the network connection of the game (`src/Together`). The part then moves on all PCs.
+
+- Each message contains the car, the part, the type of movement, and how far the part opens.
+- The plugin sends each message more than one time, because some messages do not get to the other PCs.
+- Each movement has a number. All PCs use the movement with the highest number.
+- The game ignores these messages. Thus it is not necessary that all players have the plugin.
+- Online, the plugin does not send messages. See `kTellsOnline` in `src/Game.cpp`.
+
+### The pointer
+
+Windows tells the window of the game about each movement of the mouse, and the plugin reads these messages. The camera of the game gives the line
+from the eye through the pointer. The plugin calculates the distance between this line and each trigger. If a part of the car is in front of a trigger, you
+cannot use this trigger. Other objects have no effect.
+
+### Drawings and sounds
+
+The plugin puts the pointer, the dots and the labels on the finished picture. For this, it uses the Direct3D 9 device of the game. It calculates the drawings in
+memory, thus there are no picture files.
+
+The sounds are in the plugin, and DirectSound plays them. A sound is louder when its part is near, and it comes from the side of the part.
+
+## Find a problem
+
+1. In `[game folder]\scripts\BlurTriggers.ini`, write `Trace=1` below `[General]`.
+2. Start the game and a race.
+3. Read `[game folder]\scripts\BlurTriggers.log`.
+
+The plugin writes the positions of all items into this file one time each second.
+
+## Functions for other plugins
+
+BlurTriggers also operates without the other plugins.
+
+| Plugin | What it adds |
 | --- | --- |
-| BlurScriptHook | runs the functions of scripts that triggers name (`BlurScriptHookTrigger`). Its Lua functions `car.open()` and so on come back to `BlurTriggersMove`, `BlurTriggersUse`, `BlurTriggersPosition` and `BlurTriggersSound` |
-| BlurAddOns | gives the files that an add-on car brings along (`BlurAddOnsRead`): `BlurTriggers.ini`, and .wav files in the folder `trigger sounds` |
+| BlurScriptHook | It starts the Lua functions whose names are in a trigger. It also gives scripts functions such as [`car.open`](https://c6g3.github.io/BlurScriptHook/#car.open). |
+| BlurAddOns | It gives the files of an add-on car: `BlurTriggers.ini`, animations and sounds. |
 
-Neither has to be there.
+`src/Plugin.cpp` contains all functions that `BlurTriggers.asi` exports. BlurScriptHook uses them:
 
-## What is where
-
-| | |
+| Function | What it does |
 | --- | --- |
-| `src/Parts` | the parts of a car: names, hinges, handles, and how they move. Knows nothing about the game, so `tests` can try it |
-| `src/Triggers` | which trigger the pointer is at, and the pointer itself. Neither does this |
-| `src/Car` | one car of the race: its triggers, and what of it is open. The tests give it one that isn't from the game |
-| `src/Together` | what the players of a race tell each other about it |
-| `src/Settings` | the ini, that of an add-on car, and the sounds |
-| `src/Drawings`, `src/Painter` | bubbles, dots and the pointer: as pictures in memory, and on the screen |
-| `src/Sounds` | plays .wav files |
-| `src/Input`, `src/Keys` | the mouse and the keys, out of the messages that Windows sends to the game's window |
-| `src/Game` | connects all of that with the running game |
-| `src/AddOn`, `src/Scripts` | the other plugins |
-| `src/game` | the places in `Blur.exe` the plugin uses, and what cars and cameras look like in memory |
-| `src/Plugin` | the start, the functions of the game it steps into, and what scripts can call |
-| `src/BlurTriggers.ini`, `sounds` | the settings as they are at first, and the sounds. Both are inside the plugin, and so are the licences |
-| `tests` | `triggers_test` tries all that works without the game; `drawings_test` and `painter_test` make pictures to look at |
-| `tools` | `make_game_bytes.py` notes the first bytes of every function used; `get_loader.ps1` gets the ASI loader |
-| `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the licence of the ASI loader |
+| `BlurTriggersMove` | Opens or closes a part. |
+| `BlurTriggersUse` | Does the same as a click on a part, or a turn of the mouse wheel. |
+| `BlurTriggersPosition` | Gives how far a part is open. |
+| `BlurTriggersAnimate` | Plays an animation. |
+| `BlurTriggersAnimation` | Gives the position of an animation. |
+| `BlurTriggersHold` | Holds a part at an angle, for example a needle. |
+| `BlurTriggersLabel` | Changes the text of a label. |
+| `BlurTriggersNumbers` | Gives the numbers of the car, for example its speed. |
+| `BlurTriggersSound`, `BlurTriggersLoop` | Play a sound one time, or continuously. |
+
+## The folders of the project
+
+| Folder or file | Contents |
+| --- | --- |
+| `src/Parts` | the parts of a car: names, hinges, handles and movements |
+| `src/Triggers` | the triggers, and which trigger is below the pointer |
+| `src/Clip` | the animations (`.cycle` files) |
+| `src/Car` | one car of the race with its triggers and its open parts |
+| `src/Together` | the messages between the PCs in a local network |
+| `src/Settings` | the `BlurTriggers.ini` of the player, and of an add-on car |
+| `src/Shared`, `src/BlurFiles.hpp` | the shared files of all add-ons |
+| `src/Drawings`, `src/Painter` | the labels, the dots and the pointer |
+| `src/Sounds` | the sounds |
+| `src/Input`, `src/Keys` | the mouse and the keys |
+| `src/Game` | the connection between all these files and the game |
+| `src/AddOn`, `src/Scripts` | the connection with BlurAddOns and BlurScriptHook |
+| `src/game` | the addresses in `Blur.exe`, and the structure of cars and cameras in memory |
+| `src/OnlineLock.hpp` | the message that prevents online play |
+| `src/Plugin` | the start of the plugin, and the functions for other plugins |
+| `src/BlurTriggers.ini`, `sounds` | the settings and the sounds. The build puts them into the plugin. |
+| `tests` | `triggers_test` examines the functions. `drawings_test` and `painter_test` make pictures that a person examines. |
+| `tools` | `make_game_bytes.py` writes down the first bytes of each function that the plugin uses. `get_loader.ps1` gets the ASI loader. |
+| `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the license of the ASI loader |
+
+`src/Parts`, `src/Triggers` and `src/Car` do not use the game directly. Thus the tests can use them without the game.
+
+## Make a release
+
+1. Write the new version into `CMakeLists.txt`.
+2. Write the changes into `docs/releases/v<version>.md`. GitHub shows this text on the page of the release.
+3. Commit the files, and push them to `main`.
+4. Push a tag with the name of the version, for example `v0.6.0`.
+
+`.github/workflows/release.yml` then makes the `.zip` file and the release.
+
+## The ASI loader
+
+The ASI loader is not in this repository. `tools/get_loader.ps1` gets the 32-bit version from an official release of
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), and compares its checksum. Then it changes the name from `dinput8.dll` to
+`winmm.dll`. Other mods for Blur use the name `dinput8.dll`, and AMAX uses the name `d3d9.dll`.
