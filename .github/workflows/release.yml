@@ -1,6 +1,6 @@
 name: release
 
-# Every push to main is built and tried. Pushing a tag such as v0.1.0 also publishes the plugin as a GitHub Release, with a
+# Every push to main is built; the tests run on a PC, before that. Pushing a tag such as v0.1.0 also publishes the plugin as a GitHub Release, with a
 # zip to unpack into the game's folder.
 on:
   push:
@@ -27,8 +27,8 @@ jobs:
               throw "The tag $env:GITHUB_REF_NAME doesn't match the version $version in CMakeLists.txt."
           }
 
-      - name: Build and try what works without the game
-        run: .\build.ps1 -Test
+      - name: Build
+        run: .\build.ps1
 
       - name: Pack
         run: |
