@@ -32,6 +32,9 @@ inline constexpr std::uintptr_t kReadyCar = 0x006FEBD0;
 inline constexpr std::uintptr_t kLetSwing = 0x00711540;
 inline constexpr std::uintptr_t kFasten = 0x007115D0;
 
+/// Draws a part, or leaves it out (part in ECX, whether, 0).
+inline constexpr std::uintptr_t kShowPart = 0x00709660;
+
 /// What Windows tells the game's window (window in ECX, handle, message, two numbers).
 inline constexpr std::uintptr_t kWindowMessage = 0x0084AE70;
 

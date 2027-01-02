@@ -42,6 +42,11 @@ example the mirror, the window and the lamp of a door.
 The data of each car contains hinges, because parts move after a crash. The plugin uses these hinges for lids. A door gets a hinge from the plugin:
 it is vertical, and immediately behind the front edge of the door.
 
+The glass of a window is not vertical: its top is nearer to the center of the car. If the glass moves only down, a large part of it comes out of the door. Thus the plugin also turns
+the glass to a vertical position while it moves down. The axis of this turn is far from the glass, and the glass always moves through the same slot (`wayIntoTheDoor` in `src/Parts.cpp`).
+
+When the game makes a car, it hides the window next to the driver. The plugin shows this window again (`putBackTheGlass` in `src/Game.cpp`).
+
 The physics of the game moves loose parts. The game has two functions that make a part loose and attach it again. The plugin uses them.
 
 ### More than one car
@@ -80,7 +85,7 @@ The sounds are in the plugin, and DirectSound plays them. A sound is louder when
 
 ## Find a problem
 
-1. In `[game folder]\scripts\BlurTriggers.ini`, write `Trace=1` below `[General]`.
+1. In `[game folder]\scripts\BlurTriggers.json`, write `"trace": true,` into the line after the first `{`.
 2. Start the game and a race.
 3. Read `[game folder]\scripts\BlurTriggers.log`.
 
@@ -93,7 +98,7 @@ BlurTriggers also operates without the other plugins.
 | Plugin | What it adds |
 | --- | --- |
 | BlurScriptHook | It starts the Lua functions whose names are in a trigger. It also gives scripts functions such as [`car.open`](https://c6g3.github.io/BlurScriptHook/#car.open). |
-| BlurAddOns | It gives the files of an add-on car: `BlurTriggers.ini`, animations and sounds. |
+| BlurAddOns | It gives the files of an add-on car: `BlurTriggers.json`, animations and sounds. |
 
 `src/Plugin.cpp` contains all functions that `BlurTriggers.asi` exports. BlurScriptHook uses them:
 
@@ -118,17 +123,18 @@ BlurTriggers also operates without the other plugins.
 | `src/Clip` | the animations (`.cycle` files) |
 | `src/Car` | one car of the race with its triggers and its open parts |
 | `src/Together` | the messages between the PCs in a local network |
-| `src/Settings` | the `BlurTriggers.ini` of the player, and of an add-on car |
+| `src/Settings` | the `BlurTriggers.json` of the player, and of an add-on car |
+| `src/SettingsTree.hpp` | reads `.json` files, and tells the user which line has an error. This file is the same in all five plugins. If you change it, copy it into the others. |
 | `src/Shared`, `src/BlurFiles.hpp` | the shared files of all add-ons |
 | `src/Drawings`, `src/Painter` | the labels, the dots and the pointer |
-| `src/Sounds` | the sounds |
+| `src/WavSounds.hpp` | the sounds |
 | `src/Input`, `src/Keys` | the mouse and the keys |
 | `src/Game` | the connection between all these files and the game |
 | `src/AddOn`, `src/Scripts` | the connection with BlurAddOns and BlurScriptHook |
 | `src/game` | the addresses in `Blur.exe`, and the structure of cars and cameras in memory |
 | `src/OnlineLock.hpp` | the message that prevents online play |
 | `src/Plugin` | the start of the plugin, and the functions for other plugins |
-| `src/BlurTriggers.ini`, `sounds` | the settings and the sounds. The build puts them into the plugin. |
+| `src/BlurTriggers.json`, `sounds` | the settings and the sounds. The build puts them into the plugin. |
 | `tests` | `triggers_test` examines the functions. `drawings_test` and `painter_test` make pictures that a person examines. |
 | `tools` | `make_game_bytes.py` writes down the first bytes of each function that the plugin uses. `get_loader.ps1` gets the ASI loader. |
 | `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the license of the ASI loader |
@@ -140,7 +146,7 @@ BlurTriggers also operates without the other plugins.
 1. Write the new version into `CMakeLists.txt`.
 2. Write the changes into `docs/releases/v<version>.md`. GitHub shows this text on the page of the release.
 3. Commit the files, and push them to `main`.
-4. Push a tag with the name of the version, for example `v0.6.0`.
+4. Push a tag with the name of the version, for example `v0.7.0`.
 
 `.github/workflows/release.yml` then makes the `.zip` file and the release.
 

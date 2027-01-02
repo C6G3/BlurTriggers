@@ -1,9 +1,9 @@
 #include "Shared.hpp"
 
 #include "BlurFiles.hpp"
+#include "Text.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <vector>
 
@@ -11,12 +11,6 @@ namespace triggers::shared {
 namespace {
 
 constexpr char kInto = '\\'; ///< between the folders of the tree
-
-std::string lowered(std::string text)
-{
-    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-}
 
 std::optional<std::string> placeOf(std::string_view kind, const std::string& name, const std::string& addOn)
 {

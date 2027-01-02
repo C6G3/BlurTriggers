@@ -12,7 +12,7 @@
 
 namespace triggers {
 
-/// "BlurTriggers.ini", or "audio\\door open.wav". Nothing when it isn't there, or when the car is one of the game's own.
+/// "BlurTriggers.json", or "audio\\door open.wav". Nothing when it isn't there, or when the car is one of the game's own.
 std::optional<std::string> fileOfAddOn(std::uint32_t car, const std::string& file);
 
 /// The names of the files in one of its folders, "animations" for example.

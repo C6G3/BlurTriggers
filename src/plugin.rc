@@ -3,7 +3,7 @@
 #include "resource.h"
 #include "version.h"
 
-ID_SETTINGS RCDATA "BlurTriggers.ini"
+ID_SETTINGS RCDATA "BlurTriggers.json"
 
 // The usual sounds. DOOR_OPEN is called "door open.wav".
 DOOR_OPEN      WAVE "../sounds/door open.wav"

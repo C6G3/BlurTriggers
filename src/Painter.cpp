@@ -162,10 +162,10 @@ void Painter::onPresent(IDirect3DDevice9* device)
         return;
 
     m_isDrawing = true;
-    // Whatever the game was drawing on last: afterwards everything is as it was.
+    // Whatever the game was drawing on last: afterwards everything is as it was. (Without Capture() some drivers only keep half of the shaders' registers.)
     Com<IDirect3DStateBlock9> state;
     Com<IDirect3DSurface9> oldTarget, oldDepth;
-    if (SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, state.put()))) {
+    if (SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, state.put())) && SUCCEEDED(state->Capture())) {
         device->GetRenderTarget(0, oldTarget.put());
         device->GetDepthStencilSurface(oldDepth.put());
         device->SetRenderTarget(0, picture.get());

@@ -19,10 +19,14 @@ struct Action {
         Open,   ///< turns it around its hinge
         Slide,  ///< moves it in a straight line
         Loosen, ///< the game's physics move it
+        Lower = 5, ///< a side window goes down into its door, see wayIntoTheDoor(). (Other players are told these numbers, and there 4 is a clip)
     };
     Kind kind = Kind::None;
     float degrees = 0; ///< of Open and Loosen
-    Vec3 slide;        ///< metres to the right, up, forward
+    Vec3 slide;        ///< of Slide: metres to the right, up, forward
+
+    /// It goes evenly, and one hears it all the way. Everything else swings, as if a hand had pushed it.
+    bool hasMotor() const { return kind == Kind::Slide || kind == Kind::Lower; }
 };
 
 /// What one hears: names of .wav files, or nothing.
@@ -42,18 +46,19 @@ struct Opening {
 /// How such a part opens when nobody says anything else. With an action of one's own it may sound different, too.
 Opening usualOpening(PartName part, const std::optional<Action>& action = {});
 
-/// What the player can do at a trigger.
-enum class Event : unsigned { Left = 1, Right = 2, Middle = 4, Wheel = 8, Key = 16 };
+/// What the player can do at a trigger. Release: what he has pressed there comes up again.
+enum class Event : unsigned { Left = 1, Right = 2, Middle = 4, Wheel = 8, Key = 16, Release = 32 };
 
 /// One thing that can be done at a trigger. The bubble shows it: its first button, and its text.
 struct Command {
     std::string textShut, textOpen;
     std::string script, function;      ///< what happens then: a function of a script, or without one a function of the plugin
+    std::string release;               ///< the function of the script for when the button or the key comes up again
     std::vector<Event> buttons;        ///< what it listens to
     int key = 0;                       ///< does the same as a click. A virtual key code of Windows
 
     bool listensTo(Event event) const;
-    /// The function that is built in: the part opens and shuts, or the clip is played to its end and back. "Function=open"
+    /// The function that is built in: the part opens and shuts, or the clip is played to its end and back. "function": "open"
     bool opensPart() const { return script.empty() && function == "open"; }
 };
 

@@ -26,6 +26,7 @@ Move the mouse during a race. A pointer shows, and small points show which parts
 | Subject | Data |
 | --- | --- |
 | **Parts** | Doors, bonnet (hood), boot (trunk), side windows and mirrors. This is possible in all cars, also while you drive. |
+| **Window of the driver** | The game does not show this window in your car. With the plugin, it is there, and you open and close it. An open window stays in the door. |
 | **Damage** | If a collision released a part, a click attaches it again. |
 | **Which cars** | Your own car at all times. A different car after you sat in it, and for one minute after you go out. |
 | **Hidden parts** | You cannot click a closed part on the other side of the car. Go to that side. |
@@ -55,33 +56,40 @@ Versions before 0.6 used the name `dinput8.dll` for `winmm.dll`. If no other mod
 | --- | --- |
 | `[game folder]\winmm.dll` | Loads plugins into the game. This is the 32-bit version of Ultimate ASI Loader. |
 | `[game folder]\scripts\BlurTriggers.asi` | The plugin with its sounds. |
-| `[game folder]\scripts\BlurTriggers.ini` | Your settings. The plugin makes this file when the game starts for the first time. |
+| `[game folder]\scripts\BlurTriggers.json` | Your settings. The plugin makes this file when the game starts for the first time. |
 
 To remove the plugin, delete all files in `[game folder]\scripts` that start with `BlurTriggers`.
 
 ## Settings
 
-Open `[game folder]\scripts\BlurTriggers.ini` with a text editor. You can change it while the game runs: save the file, and go back to the game.
+Open `[game folder]\scripts\BlurTriggers.json` with a text editor. You can change it while the game runs: save the file, and go back to the game.
 
-| Line | Function | Usual value |
-| --- | --- | --- |
-| `HideAfter=` | The time in seconds until the pointer goes away. `0`: it stays. | `3.0` |
-| `Speed=` | The speed of the pointer. | `1.0` |
-| `Size=` | The dimensions of the pointer. | `1.0` |
-| `Middle=` | `1`: the center of the screen is the pointer. | `0` |
-| `Dots=` | `1`: small points show what you can click. | `1` |
-| `Volume=` | The volume of all sounds, from 0 to 1. | `0.8` |
-| `StayAwake=` | The time in seconds that you can click a car after you go out of it. | `60` |
-| `Together=` | `1`: other players in your local network see what you open, and you see what they open. | `1` |
-| `SteeringWheel=` | `1`: the steering wheel turns. | `1` |
+| Group | Name | Function | Usual value |
+| --- | --- | --- | --- |
+| `pointer` | `hide_after` | The time in seconds until the pointer goes away. `0`: it stays. | `3` |
+| `pointer` | `speed` | The speed of the pointer. | `1` |
+| `pointer` | `size` | The dimensions of the pointer. | `1` |
+| `pointer` | `middle` | `true`: the center of the screen is the pointer. | `false` |
+| `pointer` | `dots` | `true`: small points show what you can click. | `true` |
+| `sounds` | `volume` | The volume of all sounds, from 0 to 1. | `0.8` |
+| `cars` | `stay_awake` | The time in seconds that you can click a car after you go out of it. | `60` |
+| `cars` | `steering_wheel` | `true`: the steering wheel turns. | `true` |
+| `lan` | `together` | `true`: other players in your local network see what you open, and you see what they open. | `true` |
 
-After these lines, the file contains all triggers.
+The group `triggers` contains all triggers. [Make triggers](docs/MODDING.md) describes it.
+
+**Example.** The pointer stays for 10 seconds, and all sounds are quieter:
+
+```json
+"pointer": { "hide_after": 10, "speed": 1, "size": 1, "middle": false, "dots": true },
+"sounds": { "volume": 0.4 },
+```
 
 ## Make your own triggers
 
 | You want to | See |
 | --- | --- |
-| make a trigger: a button, a knob, a roof that opens | [Make triggers](docs/MODDING.md), with six full examples |
+| make a trigger: a button, a knob, a roof that opens | [Make triggers](docs/MODDING.md), with seven full examples |
 | use a different sound | [Your own sounds](docs/MODDING.md#your-own-sounds) |
 | run your own function when you click | [Example 3](docs/MODDING.md#example-3-a-button-that-runs-your-function) and [Write scripts](https://github.com/C6G3/BlurScriptHook/blob/main/docs/MODDING.md) |
 | give triggers to your own car | [Make an add-on car](https://github.com/C6G3/BlurAddOns/blob/main/docs/MAKE-A-CAR.md) |
@@ -117,7 +125,7 @@ First, open `[game folder]\scripts\BlurTriggers.log`. The plugin writes this fil
 | There is no log file. | The game did not load the plugin. | Put `winmm.dll` from the zip file next to `Blur.exe` again. Blur is a 32-bit program. A 64-bit `winmm.dll` does not work. |
 | "This is not the Blur.exe the plugin was made for" | Your game does not have version 1.2. | Install version 1.2 of Blur. |
 | A trigger does nothing. | The log tells you the cause. | See [If a trigger does not work](docs/MODDING.md#if-a-trigger-does-not-work). |
-| There is no trigger for the window next to the driver. | The game does not show this window in your own car. | This is correct. |
+| The settings have no effect. | The file contains an error, for example a comma is missing. | The log shows the number of the line. See [How to write the file](docs/MODDING.md#how-to-write-the-file). |
 
 If this does not help you, [write to us](https://github.com/C6G3/BlurTriggers/issues), and add the log file.
 

@@ -1,6 +1,6 @@
 #pragma once
 // Clips and sounds of the tree in which BlurAddOns has the files of all add-ons (BlurFiles.hpp). Below "animations" and "audio" everybody finds those of
-// an add-on by its name, "animations\\chiron\\roof.cycle", and those out of the player's folder BlurTriggers without one. When there is no tree, or in an
+// an add-on by its name, "animations\\roadster\\roof.cycle", and those out of the player's folder BlurTriggers without one. When there is no tree, or in an
 // online session, all of these say "nothing".
 
 #include <filesystem>
@@ -31,7 +31,7 @@ std::string keyOf(std::string_view kind, const std::string& name, const std::str
 bool isThere(std::string_view kind, const std::string& name, const std::string& addOn);
 std::optional<std::string> contentOf(std::string_view kind, const std::string& name, const std::string& addOn);
 
-/// "there is no clip roof.cycle: it is neither in the folder animations of the add-on chiron nor in C:\\...\\BlurTriggers"
+/// "there is no clip roof.cycle: it is neither in the folder animations of the add-on roadster nor in C:\\...\\BlurTriggers"
 std::string whyNot(std::string_view kind, const std::string& name, const std::string& addOn, const std::filesystem::path& folder);
 
 } // namespace triggers::shared

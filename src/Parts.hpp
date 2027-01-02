@@ -48,8 +48,8 @@ struct Line {
 
 /// Where a part turns in most cars, from the box around it. `ofGame` is the hinge the game has for it, if there is one. For
 /// lids it is right. Doors only rattle there after a crash, so nobody noticed that they hang askew, and in some cars not at
-/// the edge of the door, but up to 20 cm beside it.
-Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame);
+/// the edge of the door, but up to 20 cm beside it. `wheelTilt`: how far the steering wheel leans to the front, in degrees; its paddles lean with it.
+Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame, float wheelTilt = 0);
 
 /// Where one takes hold of a part: a door at its handle, a lid at the edge that comes up. A door has a handle inside, too.
 Vec3 usualPoint(PartName part, const Box& box, const Line& hinge, bool fromInside = false);
@@ -65,6 +65,9 @@ bool onFarSide(PartName part, const Vec3& point, const Vec3& camera);
 
 /// Whether the car is between an exterior camera and a shut part. All positions are in the car.
 bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& cabin);
+
+/// Left or right, in front or at the back.
+bool isAtTheSide(PartName part);
 
 /// Steering wheel, handbrake and so on.
 bool isInTheCabin(PartName part);
@@ -82,6 +85,10 @@ struct Way {
     Frame moved(const Frame& shut, float amount) const;
     Vec3 moved(const Vec3& shut, float amount) const { return moved({{}, shut}, amount).place; }
 };
+
+/// How the glass of a side window goes down into its door, from the box around it. Glass leans in to its top, so straight down half of it would come out
+/// of the trim. It turns upright on its way, around a line that is far in: then it always runs through the same slot, as curved glass does.
+Way wayIntoTheDoor(PartName window, const Box& box);
 
 /// Takes a part from shut to open and back.
 class Motion {

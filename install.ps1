@@ -34,7 +34,7 @@ if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($folder, "Ordin
 $scripts = Join-Path $Game "scripts"
 
 if ($Remove) {
-    foreach ($name in "BlurTriggers.asi", "BlurTriggers.ini", "BlurTriggers.log", "BlurTriggers") {
+    foreach ($name in "BlurTriggers.asi", "BlurTriggers.json", "BlurTriggers.log", "BlurTriggers") {
         $file = Join-Path $scripts $name
         if (Test-Path $file) {
             Remove-Item $file -Recurse

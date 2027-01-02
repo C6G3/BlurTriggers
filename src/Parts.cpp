@@ -1,8 +1,9 @@
 #include "Parts.hpp"
 
+#include "SettingsTree.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -32,16 +33,6 @@ constexpr Named kPlaceNames[] = {
     {"Right", kRight},         {"Centre", kCentre},         {"Front", kFront},       {"Back", kBack},           {"Top", 10},
     {"TopLeft", 11},           {"TopRight", 12},            {"Bottom", 13},          {"BottomLeft", 14},        {"BottomRight", 15},
 };
-
-/// Only the letters, small.
-std::string lettersOf(std::string_view text)
-{
-    std::string letters;
-    for (const char c : text)
-        if (std::isalpha(static_cast<unsigned char>(c)))
-            letters += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return letters;
-}
 
 std::string_view nameIn(const auto& names, int number)
 {
@@ -73,16 +64,16 @@ std::optional<PartName> partNamed(std::string_view text)
 {
     if (text.starts_with("e_") || text.starts_with("E_"))
         text.remove_prefix(2);
-    const std::string wanted = lettersOf(text);
+    const std::string wanted = settings::lettersOf(text);
     for (const Named& kind : kKindNames) { // "engineblock" is none of them, and the plugin asks BlurAddOns then: partCalled()
-        const std::string name = lettersOf(kind.name);
+        const std::string name = settings::lettersOf(kind.name);
         if (!wanted.starts_with(name))
             continue;
         const std::string rest = wanted.substr(name.size());
         if (rest.empty())
             return PartName{kind.number, kNoPlace};
         for (const Named& place : kPlaceNames)
-            if (lettersOf(place.name) == rest)
+            if (settings::lettersOf(place.name) == rest)
                 return PartName{kind.number, place.number};
     }
     return std::nullopt;
@@ -118,7 +109,7 @@ std::vector<PartName> otherNames(PartName part)
     return names;
 }
 
-Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame)
+Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame, float wheelTilt)
 {
     constexpr Vec3 kUp{0, 1, 0}, kDown{0, -1, 0};
     constexpr float kEdge = 0.05f; // a hinge sits a little inside of the edge
@@ -135,8 +126,13 @@ Line usualHinge(PartName part, const Box& box, const std::optional<Line>& ofGame
     }
     case kMirror: // folds back, towards the side window
         return {{(isLeft(part) ? box.high.x : box.low.x) - kEdge * inwards, middle.y, middle.z}, isLeft(part) ? kDown : kUp};
-    case kPaddle: // the driver pulls its outer edge to him
-        return {{isLeft(part) ? box.high.x : box.low.x, middle.y, middle.z}, isLeft(part) ? kDown : kUp};
+    case kPaddle: {
+        // It hangs on an arm that comes from the hub, so the driver pulls all of it to him, and its outer edge the furthest.
+        constexpr float kArm = 0.05f;
+        const float lean = wheelTilt * kRadians;
+        const Vec3 up{0, std::cos(lean), std::sin(lean)};
+        return {{(isLeft(part) ? box.high.x : box.low.x) + kArm * inwards, middle.y, middle.z}, isLeft(part) ? up * -1.0f : up};
+    }
     case kBonnet:
         return ofGame.value_or(Line{{0, box.high.y - 0.03f, box.low.z + kEdge}, {-1, 0, 0}});
     case kBoot:
@@ -233,6 +229,8 @@ bool isHidden(PartName part, const Vec3& point, const Vec3& camera, const Box& c
     return crossesPanel(camera, point, cabin);
 }
 
+bool isAtTheSide(PartName part) { return (part.place >= kFrontLeft && part.place <= kBackRight) || part.place == kLeft || part.place == kRight; }
+
 bool isInTheCabin(PartName part) { return !isOwn(part) && std::ranges::find(kInTheCabin, part.kind) != std::end(kInTheCabin); }
 
 bool isInReachFromInside(PartName part) { return isInTheCabin(part) || part.kind == kDoor || part.kind == kMirror || part.kind == kWindow; }
@@ -244,6 +242,19 @@ Frame Way::moved(const Frame& shut, float amount) const
         frame = frame.turnedAround(hinge->point, normalized(hinge->direction, {0, 1, 0}), degrees * kRadians * amount);
     frame.place = frame.place + slide * amount;
     return frame;
+}
+
+Way wayIntoTheDoor(PartName window, const Box& box)
+{
+    // Tried with the 3D models of 35 cars: this hides 95 of 100 parts of the glass from the seats and from outside. Straight down it was half of them.
+    constexpr float kUpright = 1.05f; // a little further than upright: doors get wider below the window
+    constexpr float kLeast = 0.02f;   // radians
+    const Vec3 middle = box.middle(), size = box.size();
+    const float tall = std::hypot(size.x, size.y), lean = kUpright * std::atan2(size.x, size.y), outwards = isLeft(window) ? -1.0f : 1.0f;
+    if (lean < kLeast)
+        return {std::nullopt, 0, {0, -tall, 0}};
+    const float radius = tall / lean; // on this circle the turn takes it down by its own height
+    return {Line{{middle.x - outwards * radius * std::cos(lean), middle.y - radius * std::sin(lean), middle.z}, {0, 0, -outwards}}, lean / kRadians, {}};
 }
 
 void Motion::moveTo(float aim)

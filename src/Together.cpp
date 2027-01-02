@@ -15,7 +15,7 @@ namespace {
 
 constexpr std::array<char, 3> kMark{'B', 'T', 'R'};
 constexpr std::uint8_t kVersion = 1; ///< who says something of another version isn't understood
-constexpr int kClip = static_cast<int>(Action::Kind::Loosen) + 1; ///< what comes in the place of an action when it is a clip. Until 0.3 there were none
+constexpr int kClip = 4; ///< what comes in the place of an action when it is a clip. Until 0.3 there were none
 
 constexpr float kAgain[] = {0.1f, 0.3f, 0.6f, 1.5f, 3.0f}; ///< seconds from one time to the next
 constexpr float kQuickest = 0.05f;                         ///< the wheel of the mouse can move a part many times in a second
@@ -152,7 +152,7 @@ std::optional<Moving> Together::hear(std::uint8_t sender, std::span<const std::b
     moving.part.kind = in.below(blur::kKinds);
     moving.part.place = in.below(blur::kPlaces);
     Action& action = moving.how.action;
-    const int kind = in.below(kClip + 1);
+    const int kind = in.below(static_cast<int>(Action::Kind::Lower) + 1); // who has 0.6 or older doesn't know that one, and leaves the message out
     action.kind = kind == kClip ? Action::Kind::None : static_cast<Action::Kind>(kind);
     moving.amount = in.number(0, 1);
     action.degrees = in.number(-kWidest, kWidest);

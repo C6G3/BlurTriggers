@@ -15,15 +15,13 @@ Opening usualOpening(PartName part, const std::optional<Action>& action)
     case kBonnet: how = {turned(55), 1, {"bonnet open.wav", "bonnet close.wav", ""}}; break;
     case kBoot: how = {turned(60), 1, {"boot open.wav", "boot close.wav", ""}}; break;
     case kMirror: how = {turned(60), 0.6f, motor}; break;
-    case kWindow: how = {{Action::Kind::Slide, 0, {0, -0.33f, 0}}, 1.6f, {"", "", "window.wav"}}; break;
+    case kWindow: how = {isAtTheSide(part) ? Action{Action::Kind::Lower, 0, {}} : Action{Action::Kind::Slide, 0, {0, -0.33f, 0}}, 1.6f, {"", "", "window.wav"}}; break;
     default: break;
     }
     if (!action)
         return how;
-    if (action->kind == Action::Kind::Slide && how.action.kind != Action::Kind::Slide)
-        how.sounds = motor;
-    if (action->kind != Action::Kind::Slide && how.action.kind == Action::Kind::Slide)
-        how.sounds = clicks;
+    if (action->hasMotor() != how.action.hasMotor())
+        how.sounds = action->hasMotor() ? motor : clicks;
     how.action = *action;
     return how;
 }

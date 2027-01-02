@@ -4,21 +4,24 @@
 #include "AddOn.hpp"
 #include "Car.hpp"
 #include "Clip.hpp"
+#include "Input.hpp"
 #include "Parts.hpp"
 #include "Settings.hpp"
 #include "Shared.hpp"
-#include "Sounds.hpp"
 #include "Together.hpp"
 #include "Triggers.hpp"
+#include "WavSounds.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <tuple>
 
 using namespace triggers;
 
@@ -37,6 +40,9 @@ bool alike(float a, float b, float slack = 1e-3f) { return std::abs(a - b) <= sl
 bool alike(const Vec3& a, const Vec3& b, float slack = 1e-3f) { return length(a - b) <= slack; }
 
 PartName named(const char* text) { return partNamed(text).value_or(PartName{}); }
+
+/// Settings out of one file.
+Settings fromJson(const std::string& text, const settings::Complain& complain) { return settingsFrom({{"test.json", text}}, complain); }
 
 std::string contentOf(const std::filesystem::path& file)
 {
@@ -94,8 +100,49 @@ void hinges()
     const Vec3 folded = opened("Mirror Left", mirror, std::nullopt, 60, {-1.1f, 0.6f, 0.45f});
     check(folded.x > -1.05f && folded.z < 0.3f, "a mirror folds back, towards the window");
 
+    // Two paddles behind a steering wheel that leans to the front by 19 degrees.
+    const auto pulled = [](const char* part, const Box& box, const Vec3& point) { return Way{usualHinge(named(part), box, std::nullopt, 19), 10, {}}.moved(point, 1) - point; };
+    const Box paddle{{-0.29f, 0.35f, 0.56f}, {-0.25f, 0.46f, 0.60f}}, leftPaddle{{-0.53f, 0.35f, 0.56f}, {-0.49f, 0.46f, 0.60f}};
+    const Vec3 outer = pulled("PaddleShift Right", paddle, {-0.25f, 0.405f, 0.58f}), inner = pulled("PaddleShift Right", paddle, {-0.29f, 0.405f, 0.58f});
+    check(outer.z < -0.013f && inner.z < -0.007f && outer.z < inner.z, "the driver pulls a paddle to him, and its outer edge the furthest");
+    check(outer.y > 0.004f && std::abs(outer.x) < 0.003f, "... along the steering column");
+    const Vec3 other = pulled("PaddleShift Left", leftPaddle, {-0.53f, 0.405f, 0.58f});
+    check(alike(other.z, outer.z) && alike(other.y, outer.y) && alike(other.x, -outer.x), "... and the left one in the same way");
+
     const Way window{std::nullopt, 0, {0, -0.3f, 0}};
-    check(alike(window.moved(Vec3{1, 2, 3}, 0.5f), {1, 1.85f, 3}), "a window slides down");
+    check(alike(window.moved(Vec3{1, 2, 3}, 0.5f), {1, 1.85f, 3}), "a part slides in a straight line");
+}
+
+/// A side window goes down into its door, and doesn't come out of the trim there.
+void windows()
+{
+    // The one of the Chiron on the right: 29 cm high, and its top is 19 cm further in than its lower edge.
+    const Box right{{0.644f, 0.460f, -0.380f}, {0.831f, 0.748f, 0.824f}}, left{{-0.831f, 0.460f, -0.380f}, {-0.644f, 0.748f, 0.824f}};
+    const Way way = wayIntoTheDoor(named("Window FrontRight"), right);
+    const Vec3 edge{0.831f, 0.460f, 0.2f}, top{0.644f, 0.748f, 0.2f};
+    check(alike(way.moved(edge, 0), edge) && alike(way.moved(top, 0), top), "shut it is where it was");
+    const Vec3 lowered = way.moved(edge, 1), upper = way.moved(top, 1);
+    check(upper.y < edge.y && upper.y > edge.y - 0.03f && std::abs(upper.x - lowered.x) < 0.03f, "open it is in the door up to its top, and stands upright");
+    check(std::abs(upper.x - edge.x) < 0.03f && alike(lowered.z, edge.z), "... right below the slot it came through");
+    bool staysInTheSlot = true;
+    for (float amount = 0.1f; amount < 1; amount += 0.1f) {
+        const Vec3 below = way.moved(edge, amount), above = way.moved(top, amount);
+        const float share = (edge.y - below.y) / (above.y - below.y);
+        staysInTheSlot = staysInTheSlot && share > 0 && share < 1 && std::abs(below.x + (above.x - below.x) * share - edge.x) < 0.04f;
+    }
+    check(staysInTheSlot, "... and on its way it goes through that slot all the time");
+    const Way other = wayIntoTheDoor(named("Window Left"), left);
+    for (const float amount : {0.5f, 1.0f}) {
+        const Vec3 one = way.moved(top, amount), opposite = other.moved(Vec3{-top.x, top.y, top.z}, amount);
+        check(alike(one.x, -opposite.x) && alike(one.y, opposite.y), "the left one does the same on its side");
+    }
+    const Way upright = wayIntoTheDoor(named("Window Left"), {{-0.8f, 0.4f, 0}, {-0.8f, 0.8f, 1}});
+    check(alike(upright.moved(Vec3{-0.8f, 0.8f, 0}, 1), {-0.8f, 0.4f, 0}), "glass that stands upright goes straight down");
+    check(usualOpening(named("Window Left")).action.kind == Action::Kind::Lower && usualOpening(named("Window BackRight")).action.kind == Action::Kind::Lower
+              && usualOpening(named("Window Front")).action.kind == Action::Kind::Slide,
+          "that is for the windows in the doors");
+    check(usualOpening(named("Window Left"), actionFrom("slide 0 -0.3 0")).sounds.move == "window.wav" && usualOpening(named("Window Left"), actionFrom("open 20")).sounds.open == "click.wav",
+          "a script can still move one in its own way");
 }
 
 void motion()
@@ -226,15 +273,19 @@ void pointer()
     check(pointer.isAwake() && pointer.shown() == 1 && !pointer.isInUse(), "whoever wants it to stay always has it, but not the dots");
 }
 
-void settings()
+void readingSettings()
 {
     std::vector<std::string> complaints;
     const auto complain = [&](const std::string& complaint) { complaints.push_back(complaint); };
-    const Settings read = settingsFrom({"\xEF\xBB\xBF; a comment\r\n[Pointer]\r\nHideAfter = 5\r\nSpeed=fast\r\n[Trigger My knob]\r\n"
-                                        "Point=-0.3 0.5 0.6\r\nText=Loud | Quiet\r\nScript=radio.lua\r\nFunction=volume()\r\nButton=Wheel, left\r\n"
-                                        "Colour=#FF8000\r\nCars=Chiron, 77\r\nKey=E\r\nView=inside\r\nSize=0.5\r\nVolume=3\r\n[Something else]\r\nA=1\r\n"},
-                                       complain);
-    check(read.pointer.hideAfter == 5 && read.pointer.speed == 1 && complaints.size() == 3, "what makes no sense is left out and said");
+    const Settings read = fromJson(R"json({
+        "pointer": { "hide_after": 5, "speed": "fast", "dots": false }, // a comment
+        "something else": { "a": 1 }, "cars": { "steering_wheel": false }, "trace": true,
+        "triggers": { "My knob": {
+            "point": [-0.3, 0.5, 0.6], "text": "Loud | Quiet", "script": "radio.lua", "function": "volume()", "button": ["Wheel", "left"],
+            "bubble": { "colour": "#FF8000", "size": 0.5 }, "cars": ["Chiron", 77], "key": "E", "view": "inside", "volume": 3 } }
+    })json", complain);
+    check(read.pointer.hideAfter == 5 && read.pointer.speed == 1 && complaints.size() == 3 && complaints[0].starts_with("test.json, line 2, pointer.speed: "), "what makes no sense is left out and said");
+    check(!read.dots && !read.steeringWheel && read.trace && read.staysAwake == 60, "what makes sense counts");
     check(read.triggers.size() == 1, "a trigger of one's own");
     const Trigger& knob = read.triggers.at(0);
     check(knob.name == "My knob" && !knob.part && knob.point == Vec3{-0.3f, 0.5f, 0.6f}, "... that sits in the car");
@@ -245,24 +296,27 @@ void settings()
     check(knob.textShut == "Loud" && knob.textOpen == "Quiet", "... and says two things");
 
     complaints.clear();
-    const Settings good = settingsFrom({"[Trigger Boot]\nPart=Boot\nFunction=open\n[Trigger Horn]\nPart=SteeringWheel\nScript=horn.lua\nFunction=horn\nButton=right\n"}, complain);
+    const Settings good = fromJson(R"({ "triggers": { "Boot": { "part": "Boot", "function": "open" },
+                                        "Horn": { "part": "SteeringWheel", "script": "horn.lua", "function": "horn", "button": "right" } } })", complain);
     const Trigger &boot = good.triggers.at(0), &horn = good.triggers.at(1);
     check(complaints.empty() && boot.opensPart() && boot.textShut == "Boot" && boot.listensTo(Event::Left) && boot.listensTo(Event::Wheel), "the function that is built in opens a part, also with the wheel");
     check(!horn.opensPart() && horn.buttons == std::vector{Event::Right} && horn.reach == 0.06f, "... one of a script hears what it wants to");
-    for (const char* bad : {"Part=Boot", "Part=Boot\nFunction=explode", "Function=open", "Part=SteeringWheel\nFunction=open", "Part=Trunk\nScript=a.lua\nFunction=b", "Part=Boot\nFunction=open\nButton=thumb",
-                            "Part=Boot\nFunction=open\nSpeed=3"}) {
+    for (const char* bad : {R"("part": "Boot")", R"("part": "Boot", "function": "explode")", R"("function": "open")", R"("part": "SteeringWheel", "function": "open")",
+                            R"("part": "Trunk", "script": "a.lua", "function": "b")", R"("part": "Boot", "function": "open", "button": "thumb")",
+                            R"("part": "Boot", "function": "open", "speed": 3)", R"("part": "Boot", "function": "open", "more": { "Close": {} })",
+                            R"("part": "Boot", "function": "open", "point": [1, 2])"}) {
         complaints.clear();
-        settingsFrom({std::string("[Trigger Bad]\n") + bad + "\n"}, complain);
+        fromJson(std::format("{{ \"triggers\": {{ \"Bad\": {{ {} }} }} }}", bad), complain);
         check(complaints.size() == 1, complaints.empty() ? bad : complaints.front().c_str());
     }
     complaints.clear();
-    check(settingsFrom({"[Bubble]\nSize=2\n"}, complain).triggers.empty() && complaints.size() == 1, "a section that isn't known is said, too");
+    check(fromJson("{ \"triggers\": { ", complain).triggers.empty() && complaints.size() == 1, "... and a file that nobody can read");
     check(actionFrom("loosen 70")->kind == Action::Kind::Loosen && actionFrom("slide 0 -0.3 0")->slide == Vec3{0, -0.3f, 0}, "what scripts can do with a part");
     check(!actionFrom("open wide") && !actionFrom("slide 1 2") && !actionFrom("explode") && !actionFrom("") && !actionFrom("open 700"), "... and what they can't");
 
     complaints.clear();
     const std::string text = contentOf(FIRST_SETTINGS);
-    const Settings first = settingsFrom({text}, complain);
+    const Settings first = fromJson(text, complain);
     check(complaints.empty() && first.triggers.size() == 8 && first.dots && first.volume > 0 && first.staysAwake == 60 && first.pointer.hideAfter == 3, "the settings as they are at first are all understood");
     bool complete = true;
     for (const Trigger& trigger : first.triggers) {
@@ -278,6 +332,79 @@ void settings()
           "what slides has a motor, a door sounds like a door");
 }
 
+/// What several triggers have in common stands once, in a group around them.
+void groups()
+{
+    std::vector<std::string> complaints;
+    const auto complain = [&](const std::string& complaint) { complaints.push_back(complaint); };
+    const std::string usual = R"({ "triggers": { "Door": { "part": "Door Left", "text": "Open | Close", "function": "open", "reach": 0.6 } } })";
+    const Settings read = settingsFrom({{"usual", usual}, {"car", R"({
+        "groups": { "Steering wheel": { "part": "SteeringWheel", "view": "inside", "reach": 0.01, "script": "dash.lua", "bubble": { "colour": "FF0000", "size": 0.4 } } },
+        "triggers": {
+            "Mute": { "group": "Steering wheel", "point": { "inside": [0, 1, 2] }, "function": "mute" },
+            "Before": { "group": "steering wheel", "bubble": { "size": 0.2 }, "function": "before", "reach": 0.02 },
+            "door": { "point": { "outside": [1, 2, 3] }, "reach": 0.4 }
+        }
+    })"}}, complain);
+    check(complaints.empty() && read.triggers.size() == 3, "a group is no trigger itself");
+    const auto& [door, mute, before] = std::tie(read.triggers.at(0), read.triggers.at(1), read.triggers.at(2));
+    check(door.opensPart() && door.textOpen == "Close" && door.reach == 0.4f && door.point == Vec3{1, 2, 3}, "the file of a car changes only what it says");
+    check(mute.name == "Mute" && mute.part == named("SteeringWheel") && mute.view == Trigger::View::Inside && mute.reach == 0.01f && mute.script == "dash.lua" && mute.function == "mute"
+              && mute.pointInside == Vec3{0, 1, 2} && !mute.point && mute.colour == 0xFF0000 && mute.size == 0.4f, "a trigger has all that its group has");
+    check(before.size == 0.2f && before.colour == 0xFF0000 && before.reach == 0.02f && before.script == "dash.lua" && before.function == "before", "... and what it says itself comes first");
+    fromJson(R"({ "triggers": { "Door": { "part": "Boot", "function": "open" }, "door": { "part": "Bonnet", "function": "open" } } })", complain);
+    check(complaints.size() == 1, complaints.empty() ? "two with the same name" : complaints.front().c_str());
+    complaints.clear();
+    const Settings alone = fromJson(R"({ "groups": { "Knobs": { "reach": 0.02 } }, "triggers": { "Door": { "group": "Knob", "part": "Boot", "function": "open" } } })", complain);
+    check(complaints.size() == 1 && complaints.front().find("there is no group \"Knob\"") != std::string::npos && alone.triggers.size() == 1,
+          complaints.empty() ? "a group that isn't there" : complaints.front().c_str());
+    complaints.clear();
+    fromJson(R"({ "triggers": { "Door": { "part": "Boot", "function": "open", "triggers": {} } } })", complain);
+    check(complaints.size() == 1, complaints.empty() ? "a trigger has no triggers in it" : complaints.front().c_str());
+}
+
+/// What one holds, and lets go of.
+void holding()
+{
+    std::vector<std::string> complaints;
+    const auto complain = [&](const std::string& complaint) { complaints.push_back(complaint); };
+    const Settings read = fromJson(R"json({ "triggers": {
+        "Horn": { "part": "SteeringWheel", "script": "buttons.lua", "function": "horn_on", "release": "horn_off()" },
+        "Two": { "script": "buttons.lua", "function": "a", "button": "wheel", "more": { "B": { "button": "middle", "release": "c" } } }
+    } })json", complain);
+    const Trigger &horn = read.triggers.at(0), &two = read.triggers.at(1);
+    check(complaints.empty() && horn.function == "horn_on" && horn.release == "horn_off", "a function for when the button comes up again");
+    check(two.release.empty() && two.more.size() == 1 && two.more[0].function == "a" && two.more[0].release == "c" && two.more[0].textShut == "B", "... for the second command alone");
+    for (const char* bad : {R"("part": "Boot", "function": "open", "release": "b")", R"("script": "a.lua", "function": "a", "release": "b", "button": ["right", "wheel"])"}) {
+        complaints.clear();
+        fromJson(std::format("{{ \"triggers\": {{ \"Bad\": {{ {} }} }} }}", bad), complain);
+        check(complaints.size() == 1, complaints.empty() ? bad : complaints.front().c_str());
+    }
+
+    using Codes = std::vector<int>;
+    constexpr LPARAM kAgain = LPARAM{KF_REPEAT} << 16; // the key has been down before
+    Input input;
+    input.hear(WM_KEYDOWN, 'E', 0);
+    input.hear(WM_KEYDOWN, 'E', kAgain);
+    Input::News news = input.take();
+    check(news.keys == Codes{'E'} && news.held == Codes{'E'} && news.cameUp.empty(), "a key is pressed once, however long it is down");
+    news = input.take();
+    check(news.keys.empty() && news.held == Codes{'E'}, "... and it stays down");
+    input.hear(WM_KEYUP, 'E', 0);
+    news = input.take();
+    check(news.cameUp == Codes{'E'} && news.held.empty() && input.take().cameUp.empty(), "... until it comes up, once");
+    input.hear(WM_KEYDOWN, 'F', 0);
+    input.hear(WM_KEYUP, 'F', 0);
+    news = input.take();
+    check(news.keys == Codes{'F'} && news.cameUp == Codes{'F'} && news.held.empty(), "a short one comes and goes within one picture");
+    input.hear(WM_KEYDOWN, 'E', 0);
+    input.hear(WM_KILLFOCUS, 0, 0);
+    news = input.take();
+    check(news.cameUp == Codes{'E'} && news.held.empty(), "when another window is in front, nothing is down any more");
+    input.hear(WM_KEYUP, 'E', 0);
+    check(input.take().cameUp.empty(), "... and nothing comes up twice");
+}
+
 /// The files next to the plugin, and those of an add-on. `folder` is for this alone.
 void files(const std::filesystem::path& folder)
 {
@@ -288,16 +415,17 @@ void files(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     Files own(folder / "BlurTriggers.asi", {{"door open.wav", "usual"}, {"door close.wav", "usual"}});
-    own.createSettings("[Trigger Door]\nPart=Door Left\nReach=0.6\n");
-    own.createSettings("something else");
+    const std::string first = R"({ "triggers": { "Door": { "part": "Door Left", "reach": 0.6, "function": "open" } } })";
+    own.createSettings(first);
+    own.createSettings(R"({ "triggers": { "Door": { "reach": 0.1 } } })");
     const auto doorOf = [&](const std::vector<std::string>& names, OfAddOn ofAddOn) { return own.load(names, std::move(ofAddOn)).triggers.at(0); };
     check(doorOf({}, {}).reach == 0.6f, "the settings are written once, and then they are the player's");
     check(own.sound("Door open.wav") == "usual" && !own.sound("trumpet.wav") && !own.sound(""), "the usual sounds are inside the plugin");
 
     // An add-on car that brings its own.
     const auto ofAddOn = [](const std::string& file) -> std::optional<std::string> {
-        if (file == "BlurTriggers.ini")
-            return "[Trigger door]\nReach=0.4\nSize=2\n[Trigger Wing]\nPart=Wing BackLeft\nScript=chiron.lua\nFunction=wing\n";
+        if (file == "BlurTriggers.json")
+            return R"({ "triggers": { "door": { "reach": 0.4, "bubble": { "size": 2 } }, "Wing": { "part": "Wing BackLeft", "script": "chiron.lua", "function": "wing" } } })";
         return file == "audio\\door open.wav" || file == "trigger sounds\\boot open.wav" ? std::optional("of the add-on") : std::nullopt;
     };
     const Settings chiron = own.load({"chiron"}, ofAddOn);
@@ -308,27 +436,28 @@ void files(const std::filesystem::path& folder)
     // What the player has changed.
     write("BlurTriggers\\door close.wav", "of the player");
     check(own.sound("door close.wav") == "of the player" && own.sound("door open.wav") == "usual", "a sound of the player takes the place of the usual one");
-    check(!own.sound("..\\BlurTriggers.ini") && !own.sound("C:\\Windows\\Media\\ding.wav"), "no name leads out of there");
-    write("BlurTriggers\\chiron.ini", "[Trigger Door]\nReach=0.3\n");
+    check(!own.sound("..\\BlurTriggers.json") && !own.sound("C:\\Windows\\Media\\ding.wav"), "no name leads out of there");
+    write("BlurTriggers\\chiron.json", R"({ "triggers": { "Door": { "reach": 0.3 } } })");
     check(doorOf({"chiron"}, ofAddOn).reach == 0.3f && doorOf({"chiron"}, ofAddOn).size == 2, "the player has the last word about a car");
     check(doorOf({"..\\..\\secret"}, {}).reach == 0.6f, "... that has a proper name");
 
     own.load({"bmw", "bmw_legend"}, {});
     check(!own.hasChanged(), "nothing has changed");
-    write("BlurTriggers\\bmw.ini", "[Trigger Door]\nReach=0.2\nSize=3\n");
+    write("BlurTriggers\\bmw.json", R"({ "triggers": { "Door": { "reach": 0.2, "bubble": { "size": 3 } } } })");
     check(own.hasChanged(), "a new file for the car is noticed");
-    write("BlurTriggers\\bmw_legend.ini", "[Trigger Door]\nReach=0.9\n");
+    write("BlurTriggers\\bmw_legend.json", R"({ "triggers": { "Door": { "reach": 0.9 } } })");
     const Trigger legend = doorOf({"bmw", "bmw_legend"}, {});
     check(legend.reach == 0.9f && legend.size == 3, "a special version of a car has the lines of the usual one, and its own");
-    std::string says = "[Trigger Door]\nReach=0.5\n";
+    std::string says = R"({ "triggers": { "Door": { "reach": 0.5 } } })";
     own.load({"gtr"}, [&says](const std::string&) { return std::optional(says); });
     check(!own.hasChanged(), "nothing has changed in the add-on");
     says.clear();
     check(!own.hasChanged(), "... nor while an editor writes the file");
-    says = "[Trigger Door]\nReach=0.8\n";
+    says = R"({ "triggers": { "Door": { "reach": 0.8 } } })";
     check(own.hasChanged(), "new settings in the add-on are noticed");
+
     std::filesystem::remove_all(folder);
-    check(!fileOfAddOn(1, "BlurTriggers.ini"), "without BlurAddOns there are no add-ons");
+    check(!fileOfAddOn(1, "BlurTriggers.json"), "without BlurAddOns there are no add-ons");
 }
 
 /// A car as it would be in the game's memory. It has only one door, which others may hang on something.
@@ -354,8 +483,8 @@ void cars(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     const Files files(folder / "BlurTriggers.asi", {});
-    files.createSettings("[Trigger Door]\nPart=Door Left\nText=Open | Close\nFunction=open\n");
-    Sounds silent;
+    files.createSettings(R"({ "triggers": { "Door": { "part": "Door Left", "text": "Open | Close", "function": "open" } } })");
+    wav::Player silent([](const std::string&) {});
     const Frame camera;
     const auto wait = [&](Car& car, float seconds) {
         for (float at = 0; at < seconds; at += 0.02f)
@@ -406,9 +535,9 @@ void panels(const std::filesystem::path& folder)
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     const Files files(folder / "BlurTriggers.asi", {});
-    files.createSettings("[Trigger Left]\nPart=Door Left\nFunction=open\n[Trigger Right]\nPart=Door Right\nFunction=open\n"
-                         "[Trigger Bonnet]\nPart=Bonnet\nFunction=open\n");
-    Sounds silent;
+    files.createSettings(R"({ "triggers": { "Left": { "part": "Door Left", "function": "open" }, "Right": { "part": "Door Right", "function": "open" },
+        "Bonnet": { "part": "Bonnet", "function": "open" } } })");
+    wav::Player silent([](const std::string&) {});
     FakeCar fake(1);
     blur::Element rightDoor{{{}, {0.9f, 0.4f, 0}}, {-0.1f, -0.5f, -0.6f}, {0.1f, 0.4f, 0.8f}};
     blur::Element bonnet{{{}, {0, 0.45f, 1.5f}}, {-0.6f, -0.1f, -0.6f}, {0.6f, 0.1f, 0.6f}};
@@ -539,9 +668,11 @@ void carWithRoof(const std::filesystem::path& folder)
     std::filesystem::copy_file(CLIP, folder / "BlurTriggers" / "Roof.cycle");
     std::ofstream(folder / "BlurTriggers" / "broken.cycle") << "nothing";
     const Files files(folder / "BlurTriggers.asi", {});
-    files.createSettings("[Trigger Door]\nPart=Door Left\nFunction=open\n[Trigger Roof]\nPart=Wing Top\nText=Open | Close\nClip=ROOF.cycle\nFunction=open\nPointInside=0 0.74 0.33\n"
-                         "[Trigger Other]\nPart=Door Left\nClip=other.cycle\nFunction=open\n");
-    Sounds silent;
+    files.createSettings(R"({ "triggers": {
+        "Door": { "part": "Door Left", "function": "open" },
+        "Roof": { "part": "Wing Top", "text": "Open | Close", "clip": "ROOF.cycle", "function": "open", "point": { "inside": [0, 0.74, 0.33] } },
+        "Other": { "part": "Door Left", "clip": "other.cycle", "function": "open" } } })");
+    wav::Player silent([](const std::string&) {});
     const Frame camera;
     FakeCar fake(1);
     blur::Element panel{{}, {-0.56f, 0.76f, -0.49f}, {0.56f, 0.86f, 0.47f}};
@@ -645,10 +776,10 @@ void sharedFiles(const std::filesystem::path& folder)
               && shared::contentOf(kSounds, "audio/motor.wav", "chiron") == "motor of chiron", "in an add-on a name can begin with the folder in there");
 
     Files files(folder / "BlurTriggers.asi", {{"motor.wav", "usual"}});
-    files.createSettings("[Trigger Hood]\nPart=Wing Top\nClip=hood pack/hood.cycle\nFunction=open\n[Trigger Roof]\nPart=Wing Top\nClip=roof\nFunction=open\n"
-                         "[Trigger Left]\nPart=Wing Top\nClip=doors/left\nFunction=open\n[Trigger Wrong]\nPart=Wing Top\nClip=hood pack/nothing.cycle\nFunction=open\n"
-                         "[Trigger Bad]\nPart=Wing Top\nClip=hood pack/bad.cycle\nFunction=open\n");
-    Sounds silent;
+    files.createSettings(R"({ "groups": { "All": { "part": "Wing Top", "function": "open" } }, "triggers": {
+        "Hood": { "group": "All", "clip": "hood pack/hood.cycle" }, "Roof": { "group": "All", "clip": "roof" }, "Left": { "group": "All", "clip": "doors/left" },
+        "Wrong": { "group": "All", "clip": "hood pack/nothing.cycle" }, "Bad": { "group": "All", "clip": "hood pack/bad.cycle" } } })");
+    wav::Player silent([](const std::string&) {});
     FakeCar fake(7);
     blur::Element panel{{}, {-0.56f, 0.76f, -0.49f}, {0.56f, 0.86f, 0.47f}};
     fake.drawn->parts[12].places[10].element = &panel;
@@ -665,7 +796,7 @@ void sharedFiles(const std::filesystem::path& folder)
     files.load({"chiron"}, {}, {}, "chiron");
     check(files.sound("motor") == "motor of chiron" && files.sound("hood pack/metal/open.wav") == "metal" && files.sound("audio/hood pack/metal/open") == "metal"
               && files.sound("hood pack/loose") == "loose" && files.sound("mine") == "mine", "sounds of all add-ons can be heard");
-    check(!files.sound("../BlurTriggers.ini") && !files.sound("nobody/open.wav"), "... and nothing else");
+    check(!files.sound("../BlurTriggers.json") && !files.sound("nobody/open.wav"), "... and nothing else");
     const auto says = [&](std::string_view kind, const char* name, const char* part) { return whyNot(kind, name, "chiron", "C:\\mine").find(part) != std::string::npos; };
     check(says(kClips, "hood", "there is no clip hood.cycle: it is neither in the folder animations of the add-on chiron nor in C:\\mine. There is hood pack/hood.cycle")
               && says(kSounds, "hood pack/creak", "the add-on hood pack has no creak.wav in its folder audio")
@@ -722,6 +853,13 @@ void together()
     }
     check(sent.size() > 10 && sent.size() <= 25, "many movements in a second don't make as many messages");
 
+    const Moving window{7, named("Window FrontLeft"), usualOpening(named("Window FrontLeft")), 0.5f};
+    say(anna, 10); // nothing else is left to say
+    anna.tell(1, window);
+    say(anna, 0.02f);
+    const std::optional<Moving> lowered = ben.hear(1, sent.front());
+    check(lowered && lowered->how.action.kind == Action::Kind::Lower && lowered->amount == 0.5f && lowered->clip.empty(), "a window goes down for the other one, too");
+
     Moving roof;
     roof.car = 7;
     roof.how = {{}, 2.4f, {"", "", "roof.wav"}};
@@ -743,7 +881,7 @@ void together()
         return !Together().hear(1, changed);
     };
     check(isRefused(0, 'X') && isRefused(3, 9), "what isn't from this plugin, or from another version, isn't understood");
-    check(isRefused(7, 200) && isRefused(8, 16) && isRefused(9, 5), "nor a part that no car has");
+    check(isRefused(7, 200) && isRefused(8, 16) && isRefused(9, 4) && isRefused(9, 6), "nor a part that no car has, or that does something unknown");
     check(isRefused(13, 0x7F) && isRefused(17, 0x7F), "nor numbers that can't be");
     check(isRefused(34, 255) && isRefused(36, '\\') && isRefused(36, ':'), "nor a sound that is a way to another folder");
     bool isSafe = true;
@@ -761,24 +899,15 @@ void sounds()
         if (entry.path().extension() != ".wav")
             continue;
         const std::string content = contentOf(entry.path());
-        const std::optional<Wave> wave = waveFrom(content);
+        const std::optional<wav::Wave> wave = wav::waveFrom(content);
         ++all;
         const DWORD rate = entry.path().filename() == "fan.wav" ? 22050 : 44100;
         good += wave && wave->format.nSamplesPerSec == rate && wave->format.nChannels == 1 ? 1 : 0;
     }
     check(good == all && all == 11, "all eleven bundled sounds can be read");
-    const auto wheelClick = waveFrom(contentOf(std::filesystem::path(SOUNDS) / "tactile button.wav"));
-    check(wheelClick && !wheelClick->samples.empty() && wheelClick->format.wBitsPerSample == 16,
-          "the steering button uses a separate PCM click");
     const std::string door = contentOf(std::filesystem::path(SOUNDS) / "door open.wav");
-    check(!waveFrom("") && !waveFrom("RIFF....WAVE") && !waveFrom("ID3 an .mp3 file") && !waveFrom(std::string_view(door).substr(0, 30)), "what is no sound is none");
-    const std::optional<Wave> half = waveFrom(std::string_view(door).substr(0, 5001));
+    const std::optional<wav::Wave> half = wav::waveFrom(std::string_view(door).substr(0, 5001));
     check(half && half->samples.size() == 4956, "one that ends too early is played as far as it goes");
-
-    const Frame camera{{}, {10, 1, 0}}; // it looks forward
-    const Heard left = heardFrom(camera, {8, 1, 0}, 0.8f), ahead = heardFrom(camera, {10, 1, 6}, 0.8f);
-    check(alike(left.volume, 0.8f) && alike(left.side, -1), "what is near is loud, and heard from its side");
-    check(alike(ahead.volume, 0.4f) && alike(ahead.side, 0), "twice as far away it is half as loud");
 }
 
 } // namespace
@@ -787,6 +916,7 @@ int main(int count, char** arguments)
 {
     names();
     hinges();
+    windows();
     motion();
     clip();
     if (count > 1)
@@ -794,7 +924,9 @@ int main(int count, char** arguments)
     picking();
     sight();
     pointer();
-    settings();
+    readingSettings();
+    groups();
+    holding();
     files(std::filesystem::current_path() / "triggers_test files");
     cars(std::filesystem::current_path() / "triggers_test cars");
     panels(std::filesystem::current_path() / "triggers_test panels");

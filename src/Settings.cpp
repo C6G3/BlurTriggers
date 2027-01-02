@@ -4,234 +4,157 @@
 #include "Keys.hpp"
 #include "Log.hpp"
 #include "Shared.hpp"
+#include "Text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <iterator>
+#include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace triggers {
 namespace {
 
-std::string_view trimmed(std::string_view text)
+using settings::Group;
+using settings::Node;
+
+constexpr const char* kFile = "BlurTriggers.json";
+
+Vec3 placeFrom(const std::array<float, 3>& numbers) { return {numbers[0], numbers[1], numbers[2]}; }
+
+Trigger::View viewIn(const Node& node)
 {
-    constexpr std::string_view kBlank = " \t\r\n";
-    const std::size_t first = text.find_first_not_of(kBlank);
-    return first == std::string_view::npos ? std::string_view() : text.substr(first, text.find_last_not_of(kBlank) - first + 1);
+    const std::string name = settings::lettersOf(settings::textIn(node));
+    if (name != "inside" && name != "outside")
+        throw std::runtime_error("it should be \"inside\" or \"outside\"");
+    return name == "inside" ? Trigger::View::Inside : Trigger::View::Outside;
 }
 
-std::string lowered(std::string_view text)
-{
-    std::string result(text);
-    std::ranges::transform(result, result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return result;
-}
-
-/// Takes everything up to `separator` off the front.
-std::string_view takeUntil(std::string_view& text, char separator)
-{
-    const std::size_t end = std::min(text.find(separator), text.size());
-    const std::string_view taken = text.substr(0, end);
-    text.remove_prefix(std::min(end + 1, text.size()));
-    return trimmed(taken);
-}
-
-std::optional<float> numberFrom(std::string_view text)
-{
-    text = trimmed(text);
-    float value = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return error == std::errc() && end == text.data() + text.size() && std::isfinite(value) ? std::optional(value) : std::nullopt;
-}
-
-/// "0.1 -0.3 0"
-std::optional<Vec3> placeFrom(std::string_view text)
-{
-    float values[3]{};
-    text = trimmed(text);
-    for (float& value : values) {
-        const std::optional<float> number = numberFrom(takeUntil(text, ' '));
-        if (!number)
-            return std::nullopt;
-        value = *number;
-        text = trimmed(text);
-    }
-    return text.empty() ? std::optional(Vec3{values[0], values[1], values[2]}) : std::nullopt;
-}
-
-/// "28A8FF", also with a # in front of it.
-std::optional<std::uint32_t> colourFrom(std::string_view text)
-{
-    text = trimmed(text);
-    if (text.starts_with('#'))
-        text.remove_prefix(1);
-    std::uint32_t value = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, 16);
-    return error == std::errc() && end == text.data() + text.size() && text.size() == 6 ? std::optional(value) : std::nullopt;
-}
-
-struct Section {
-    std::string name;
-    std::vector<std::pair<std::string, std::string>> lines; ///< key in small letters, value
-
-    const std::string* find(std::string_view key) const
-    {
-        const auto found = std::ranges::find(lines, key, &std::pair<std::string, std::string>::first);
-        return found != lines.end() && !found->second.empty() ? &found->second : nullptr;
-    }
-};
-
-std::vector<Section> sectionsOf(std::string_view text)
-{
-    if (text.starts_with("\xEF\xBB\xBF")) // some editors begin a file with that
-        text.remove_prefix(3);
-    std::vector<Section> sections;
-    while (!text.empty()) {
-        std::string_view line = takeUntil(text, '\n');
-        if (line.empty() || line.front() == ';' || line.front() == '#')
-            continue;
-        if (line.front() == '[') {
-            line.remove_prefix(1);
-            sections.push_back({std::string(takeUntil(line, ']')), {}});
-        }
-        else if (!sections.empty() && line.find('=') != std::string_view::npos) {
-            const std::string_view key = takeUntil(line, '=');
-            sections.back().lines.emplace_back(lowered(key), std::string(trimmed(line)));
-        }
-    }
-    return sections;
-}
-
-void add(std::vector<Section>& sections, std::vector<Section> more)
-{
-    for (Section& section : more) {
-        const auto same = std::ranges::find_if(sections, [&](const Section& known) { return lowered(known.name) == lowered(section.name); });
-        if (same == sections.end())
-            sections.push_back(std::move(section));
-        else // the first line with a key counts
-            same->lines.insert(same->lines.begin(), section.lines.begin(), section.lines.end());
-    }
-}
-
-/// Nothing when it isn't there.
-std::optional<std::string> contentOf(const std::filesystem::path& file)
-{
-    std::ifstream stream(file, std::ios::binary);
-    return stream ? std::optional(std::string(std::istreambuf_iterator<char>(stream), {})) : std::nullopt;
-}
-
-/// When a file was written; the same for all that aren't there.
-std::filesystem::file_time_type timeOf(const std::filesystem::path& file)
-{
-    std::error_code missing;
-    const std::filesystem::file_time_type time = std::filesystem::last_write_time(file, missing);
-    return missing ? std::filesystem::file_time_type{} : time;
-}
-
-/// What an add-on says about its car. Nothing when it says nothing.
-std::string settingsIn(const OfAddOn& addOn) { return addOn ? addOn("BlurTriggers.ini").value_or("") : ""; }
-
-/// Reads the lines of one section, and says what is wrong with them.
-class Reader {
-public:
-    Reader(const Section& section, const std::function<void(const std::string&)>& complain) : m_section(section), m_complain(complain) {}
-
-    const std::string* find(std::string_view key)
-    {
-        m_known.emplace_back(key);
-        return m_section.find(key);
-    }
-
-    template <class Value>
-    void read(std::string_view key, std::optional<Value>& value, std::optional<Value> (*convert)(std::string_view))
-    {
-        const std::string* text = find(key);
-        if (text == nullptr)
-            return;
-        if (std::optional<Value> converted = convert(*text))
-            value = std::move(converted);
-        else
-            m_complain(std::format("[{}] {}={} makes no sense", m_section.name, key, *text));
-    }
-
-    template <class Value>
-    void read(std::string_view key, Value& value, std::optional<Value> (*convert)(std::string_view))
-    {
-        std::optional<Value> found;
-        read(key, found, convert);
-        value = std::move(found).value_or(std::move(value));
-    }
-
-    void read(std::string_view key, float& value, float least, float most)
-    {
-        read(key, value, &numberFrom);
-        value = std::clamp(value, least, most);
-    }
-
-    void read(std::string_view key, bool& value)
-    {
-        float number = value ? 1.0f : 0.0f;
-        read(key, number, 0, 1);
-        value = number >= 0.5f;
-    }
-
-    /// To be called when everything has been read.
-    void complainAboutTheRest() const
-    {
-        for (const auto& [key, value] : m_section.lines)
-            if (std::ranges::find(m_known, key) == m_known.end())
-                m_complain(std::format("[{}] {} is nothing the plugin knows", m_section.name, key));
-    }
-
-private:
-    const Section& m_section;
-    const std::function<void(const std::string&)>& m_complain;
-    std::vector<std::string> m_known;
-};
-
-std::optional<PartName> partFrom(std::string_view text) { return partCalled(text); }
-
-std::optional<Trigger::View> viewFrom(std::string_view text)
-{
-    const std::string name = lowered(text);
-    return name == "inside" ? std::optional(Trigger::View::Inside) : name == "outside" ? std::optional(Trigger::View::Outside) : std::nullopt;
-}
-
-std::optional<int> keyFrom(std::string_view text)
-{
-    const int code = keyCode(text);
-    return code != 0 ? std::optional(code) : std::nullopt;
-}
-
-/// "left, wheel"
-std::optional<std::vector<Event>> buttonsFrom(std::string_view text)
+/// ["left", "wheel"]
+std::vector<Event> buttonsIn(const Node& node)
 {
     constexpr std::pair<std::string_view, Event> kNames[] = {{"left", Event::Left}, {"right", Event::Right}, {"middle", Event::Middle}, {"wheel", Event::Wheel}};
     std::vector<Event> buttons;
-    while (!text.empty()) {
-        const auto* found = std::ranges::find(kNames, lowered(takeUntil(text, ',')), &std::pair<std::string_view, Event>::first);
+    for (const std::string& name : settings::textsIn(node)) {
+        const auto* const found = std::ranges::find(kNames, settings::lettersOf(name), &std::pair<std::string_view, Event>::first);
         if (found == std::end(kNames))
-            return std::nullopt;
+            throw std::runtime_error(std::format("there is no button \"{}\", only left, right, middle and wheel", name));
         buttons.push_back(found->second);
     }
     return buttons;
 }
 
+/// "Open | Close": what it says while the part is shut, and while it is open.
+void readText(std::string_view words, Command& command)
+{
+    command.textShut = settings::takeUntil(words, '|');
+    command.textOpen = words.empty() ? command.textShut : std::string(settings::trimmed(words));
+}
+
+/// What happens, and what makes it happen. What isn't there stays as it is.
+void readCommand(Group& group, Command& command)
+{
+    group.with("text", [&](const Node& node) { readText(settings::textIn(node), command); });
+    group.with("button", [&](const Node& node) { command.buttons = buttonsIn(node); });
+    group.with("key", [&](const Node& node) {
+        const std::string name = settings::textIn(node);
+        command.key = keyCode(name);
+        if (command.key == 0)
+            throw std::runtime_error(std::format("there is no key \"{}\"", name));
+    });
+    group.read("script", command.script);
+    for (const auto& [name, function] : {std::pair{"function", &command.function}, std::pair{"release", &command.release}}) {
+        group.read(name, *function);
+        if (function->ends_with("()"))
+            function->resize(function->size() - 2);
+    }
+}
+
+/// What a trigger says. `name` is also what its bubble shows when nothing else is said.
+Trigger triggerIn(Group& group, const std::string& name)
+{
+    Trigger trigger;
+    trigger.name = name;
+    group.with("part", [&](const Node& node) {
+        const std::string part = settings::textIn(node);
+        trigger.part = partCalled(part);
+        if (!trigger.part)
+            throw std::runtime_error(std::format("no part of a car is called \"{}\"", part));
+    });
+    group.with("clip", [&](const Node& node) { trigger.clip = lowered(settings::textIn(node)); });
+    readText(name, trigger);
+    readCommand(group, trigger);
+    if (trigger.buttons.empty()) {
+        trigger.buttons = {Event::Left};
+        if (trigger.opensPart()) // the wheel does it bit by bit
+            trigger.buttons.push_back(Event::Wheel);
+    }
+    Group more = group.group("more");
+    for (auto& [what, one] : more.groups()) {
+        Command command{.script = trigger.script, .function = trigger.function};
+        readText(what, command);
+        readCommand(one, command);
+        one.finish();
+        if (command.buttons.empty() && command.key == 0)
+            one.complain("it needs a \"button\" or a \"key\"");
+        else
+            trigger.more.push_back(std::move(command));
+    }
+
+    constexpr float kFarthest = 100; // metres from the middle of the car
+    if (const Node* const point = group.find("point"); point != nullptr && !point->isTable()) {
+        group.readNumbers<3>("point", trigger.point, -kFarthest, kFarthest, &placeFrom);
+    } else {
+        Group places = group.group("point");
+        places.readNumbers<3>("outside", trigger.point, -kFarthest, kFarthest, &placeFrom);
+        places.readNumbers<3>("inside", trigger.pointInside, -kFarthest, kFarthest, &placeFrom);
+        places.finish();
+    }
+    Group hinge = group.group("hinge");
+    hinge.readNumbers<3>("point", trigger.hinge, -kFarthest, kFarthest, &placeFrom);
+    hinge.readNumbers<3>("axis", trigger.axis, -kFarthest, kFarthest, &placeFrom);
+    hinge.finish();
+
+    Group bubble = group.group("bubble");
+    bubble.with("colour", [&](const Node& node) { trigger.colour = settings::colourFrom(settings::textIn(node)); });
+    bubble.read("size", trigger.size, 0.1f, 4);
+    bubble.finish();
+    if (!trigger.part || isInTheCabin(*trigger.part)) { // a switch, a knob
+        trigger.reach = 0.06f;
+        trigger.distance = 1.5f;
+    }
+    else if (trigger.part->kind == kMirror || trigger.part->kind == kWindow) { // small, and close to the door
+        trigger.reach = 0.18f;
+        trigger.distance = 5;
+    }
+    group.read("reach", trigger.reach, 0.005f, 5);
+    group.read("distance", trigger.distance, 0.1f, 100);
+    group.with("view", [&](const Node& node) { trigger.view = viewIn(node); });
+    group.read("cars", trigger.cars);
+    for (std::string& car : trigger.cars)
+        car = lowered(std::move(car));
+    return trigger;
+}
+
 /// What is wrong with the function of a command. Whether a script really has it shows when it is used.
 std::string wrongWith(const Trigger& trigger, const Command& command)
 {
+    if (!command.release.empty() && command.script.empty())
+        return "\"release\" names a function of a script, so it needs \"script\", too";
+    if (!command.release.empty() && command.key == 0 && !command.listensTo(Event::Left) && !command.listensTo(Event::Middle))
+        return "\"release\" needs something that one can hold: the button left or middle, or a \"key\"";
     if (command.function.empty())
-        return "it does nothing, because it names no function (Function=)";
+        return "it does nothing, because it names no \"function\"";
     if (!command.script.empty())
         return "";
     if (!command.opensPart())
-        return std::format("the plugin has no function {}, only \"open\". For one of a script it needs the line Script=, too", command.function);
+        return std::format("the plugin has no function {}, only \"open\". For one of a script it needs \"script\", too", command.function);
     const bool isPart = trigger.part && !isInTheCabin(*trigger.part);
-    return isPart || !trigger.clip.empty() ? "" : "Function=open needs a part that can be opened (Part=), or a clip (Clip=)";
+    return isPart || !trigger.clip.empty() ? "" : "the function \"open\" needs a \"part\" that can be opened, or a \"clip\"";
 }
 
 std::string wrongWith(const Trigger& trigger)
@@ -242,138 +165,149 @@ std::string wrongWith(const Trigger& trigger)
     return wrong;
 }
 
-/// "Open | Close": what it says while the part is shut, and while it is open.
-void readText(std::string_view words, Command& command)
+/// All triggers of a file. One that names a group has everything that stands there, too, and what it says itself comes first.
+std::vector<Node> triggersOf(Group& file, const settings::Complain& tell)
 {
-    command.textShut = takeUntil(words, '|');
-    command.textOpen = words.empty() ? command.textShut : std::string(trimmed(words));
-}
-
-/// What happens, and what makes it happen. `number` stands behind each key: "", "2" or "3". What isn't there stays as it is.
-void readCommand(Reader& reader, const std::string& number, Command& command)
-{
-    if (const std::string* script = reader.find("script" + number))
-        command.script = *script;
-    if (const std::string* function = reader.find("function" + number))
-        command.function = function->ends_with("()") ? function->substr(0, function->size() - 2) : *function;
-    reader.read("button" + number, command.buttons, &buttonsFrom);
-    reader.read("key" + number, command.key, &keyFrom);
-}
-
-Trigger triggerFrom(Reader& reader, std::string_view name)
-{
-    Trigger trigger;
-    trigger.name = name;
-    reader.read("part", trigger.part, &partFrom);
-    const std::string* text = reader.find("text");
-    readText(text != nullptr ? std::string_view(*text) : name, trigger);
-    if (const std::string* clip = reader.find("clip"))
-        trigger.clip = lowered(*clip);
-    readCommand(reader, "", trigger);
-    if (trigger.buttons.empty()) {
-        trigger.buttons = {Event::Left};
-        if (trigger.opensPart()) // the wheel does it bit by bit
-            trigger.buttons.push_back(Event::Wheel);
-    }
-    for (const std::string number : {"2", "3"}) // Text2=, Button2=: something else that can be done here
-        if (const std::string* another = reader.find("text" + number)) {
-            Command command{.script = trigger.script, .function = trigger.function};
-            readText(*another, command);
-            readCommand(reader, number, command);
-            if (!command.buttons.empty() || command.key != 0)
-                trigger.more.push_back(std::move(command));
+    constexpr const char* kGroup = "group";
+    const Node* const groups = file.find("groups");
+    const Node* const listed = file.find("triggers");
+    std::vector<Node> all;
+    for (const Node& one : listed != nullptr ? listed->items : std::vector<Node>()) {
+        if (one.find(kGroup) == nullptr) {
+            all.push_back(one);
+            continue;
         }
+        Node own = one;
+        Group(&one, "triggers." + one.name, tell).with(kGroup, [&](const Node& node) {
+            const std::string name = settings::textIn(node);
+            const Node* const group = groups != nullptr ? groups->find(name) : nullptr;
+            if (group == nullptr)
+                throw std::runtime_error(std::format("there is no group \"{}\" in \"groups\"", name));
+            own = settings::merged(*group, one);
+        });
+        std::erase_if(own.items, [&](const Node& item) { return settings::lettersOf(item.name) == kGroup; });
+        all.push_back(std::move(own));
+    }
+    return all;
+}
 
-    reader.read("point", trigger.point, &placeFrom);
-    reader.read("pointinside", trigger.pointInside, &placeFrom);
-    reader.read("hinge", trigger.hinge, &placeFrom);
-    reader.read("axis", trigger.axis, &placeFrom);
+void readGeneral(Group& file, Settings& all)
+{
+    Group pointer = file.group("pointer");
+    pointer.read("hide_after", all.pointer.hideAfter, 0, 600);
+    pointer.read("speed", all.pointer.speed, 0.05f, 20);
+    pointer.read("size", all.pointer.size, 0.3f, 4);
+    pointer.read("middle", all.pointer.middle);
+    pointer.read("dots", all.dots);
+    pointer.finish();
+    Group sounds = file.group("sounds");
+    sounds.read("volume", all.volume, 0, 1);
+    sounds.finish();
+    Group cars = file.group("cars");
+    cars.read("stay_awake", all.staysAwake, 0, 3600);
+    cars.read("steering_wheel", all.steeringWheel);
+    cars.finish();
+    Group lan = file.group("lan");
+    lan.read("together", all.together);
+    lan.finish();
+    file.read("trace", all.trace);
+}
 
-    reader.read("colour", trigger.colour, &colourFrom);
-    reader.read("size", trigger.size, 0.1f, 4);
-    if (!trigger.part || isInTheCabin(*trigger.part)) { // a switch, a knob
-        trigger.reach = 0.06f;
-        trigger.distance = 1.5f;
-    }
-    else if (trigger.part->kind == kMirror || trigger.part->kind == kWindow) { // small, and close to the door
-        trigger.reach = 0.18f;
-        trigger.distance = 5;
-    }
-    reader.read("reach", trigger.reach, 0.005f, 5);
-    reader.read("distance", trigger.distance, 0.1f, 100);
-    reader.read("view", trigger.view, &viewFrom);
-    if (const std::string* cars = reader.find("cars")) {
-        for (std::string_view rest = *cars; !rest.empty();)
-            if (const std::string_view car = takeUntil(rest, ','); !car.empty())
-                trigger.cars.push_back(lowered(car));
-    }
-    return trigger;
+/// When a file was written; the same for all that aren't there.
+std::filesystem::file_time_type timeOf(const std::filesystem::path& file)
+{
+    std::error_code missing;
+    const std::filesystem::file_time_type time = std::filesystem::last_write_time(file, missing);
+    return missing ? std::filesystem::file_time_type{} : time;
 }
 
 } // namespace
 
 std::optional<Action> actionFrom(std::string_view text)
 {
-    text = trimmed(text);
-    const std::string word = lowered(takeUntil(text, ' '));
+    text = settings::trimmed(text);
+    const std::string word = settings::lettersOf(settings::takeUntil(text, ' '));
     if (word == "open" || word == "loosen") {
-        const std::optional<float> degrees = numberFrom(text);
-        return degrees && std::abs(*degrees) <= 360 ? std::optional(Action{word == "open" ? Action::Kind::Open : Action::Kind::Loosen, *degrees, {}}) : std::nullopt;
+        const std::optional<double> degrees = settings::numberFrom(text);
+        return degrees && std::abs(*degrees) <= 360 ? std::optional(Action{word == "open" ? Action::Kind::Open : Action::Kind::Loosen, static_cast<float>(*degrees), {}}) : std::nullopt;
     }
-    const std::optional<Vec3> way = word == "slide" ? placeFrom(text) : std::nullopt;
-    return way && length(*way) <= 10 ? std::optional(Action{Action::Kind::Slide, 0, *way}) : std::nullopt;
+    if (word != "slide")
+        return std::nullopt;
+    std::array<float, 3> way{};
+    for (float& number : way) {
+        text = settings::trimmed(text);
+        const std::optional<double> one = settings::numberFrom(settings::takeUntil(text, ' '));
+        if (!one)
+            return std::nullopt;
+        number = static_cast<float>(*one);
+    }
+    const Vec3 slide = placeFrom(way);
+    return text.empty() && length(slide) <= 10 ? std::optional(Action{Action::Kind::Slide, 0, slide}) : std::nullopt;
 }
 
-Settings settingsFrom(const std::vector<std::string>& texts, const std::function<void(const std::string&)>& complain)
+Settings settingsFrom(const std::vector<SettingsText>& texts, const settings::Complain& complain)
 {
-    std::vector<Section> sections;
-    for (const std::string& text : texts)
-        add(sections, sectionsOf(text));
-    Settings settings;
-    for (const Section& section : sections) {
-        Reader reader(section, complain);
-        std::string_view rest = section.name;
-        const std::string kind = lowered(takeUntil(rest, ' '));
-        if (kind == "pointer") {
-            reader.read("hideafter", settings.pointer.hideAfter, 0, 600);
-            reader.read("speed", settings.pointer.speed, 0.05f, 20);
-            reader.read("size", settings.pointer.size, 0.3f, 4);
-            reader.read("middle", settings.pointer.middle);
-        }
-        else if (kind == "general") {
-            reader.read("dots", settings.dots);
-            reader.read("volume", settings.volume, 0, 1);
-            reader.read("stayawake", settings.staysAwake, 0, 3600);
-            reader.read("together", settings.together);
-            reader.read("steeringwheel", settings.steeringWheel);
-            reader.read("trace", settings.trace);
-        }
-        else if (kind == "trigger") {
-            settings.triggers.push_back(triggerFrom(reader, trimmed(rest)));
-            if (const std::string wrong = wrongWith(settings.triggers.back()); !wrong.empty())
-                complain(std::format("[{}] {}", section.name, wrong));
-        }
-        else {
-            complain(std::format("[{}] is nothing the plugin knows", section.name));
+    Settings all;
+    std::vector<Node> triggers;
+    for (const SettingsText& text : texts) {
+        const settings::Complain tell = [&](const std::string& problem) { complain(std::format("{}, {}", text.file, problem)); };
+        const std::optional<Node> tree = settings::read(text.json, tell);
+        if (!tree)
             continue;
+        Group file(&*tree, "", tell);
+        readGeneral(file, all);
+        const std::vector<Node> own = triggersOf(file, tell);
+        file.finish();
+        const std::size_t before = triggers.size();
+        for (const Node& one : own) {
+            Group alone(&one, "triggers." + one.name, tell); // only to hear what is wrong in this file
+            if (!alone.isThere())
+                continue;
+            triggerIn(alone, one.name);
+            alone.finish();
+            const auto same = std::ranges::find_if(triggers, [&](const Node& known) { return settings::lettersOf(known.name) == settings::lettersOf(one.name); });
+            if (same == triggers.end()) {
+                triggers.push_back(one);
+                continue;
+            }
+            if (static_cast<std::size_t>(same - triggers.begin()) >= before)
+                alone.complain("another trigger in this file has the same name");
+            *same = settings::merged(std::move(*same), one);
         }
-        reader.complainAboutTheRest();
     }
-    return settings;
+    const settings::Complain silent = [](const std::string&) {};
+    for (const Node& one : triggers) {
+        Group group(&one, "", silent);
+        all.triggers.push_back(triggerIn(group, one.name));
+        if (const std::string wrong = wrongWith(all.triggers.back()); !wrong.empty())
+            complain(std::format("the trigger \"{}\": {}", one.name, wrong));
+    }
+    return all;
 }
 
 Files::Files(const std::filesystem::path& pluginFile, BuiltIn builtIn)
-    : m_settings(std::filesystem::path(pluginFile).replace_extension(L".ini")), m_folder(std::filesystem::path(pluginFile).replace_extension()), m_builtIn(std::move(builtIn))
+    : m_settings(std::filesystem::path(pluginFile).replace_extension(L".json")), m_folder(std::filesystem::path(pluginFile).replace_extension()), m_builtIn(std::move(builtIn))
 {
 }
 
-void Files::createSettings(std::string_view text) const
+void Files::createSettings(std::string_view first) const
 {
-    std::error_code ignored;
-    if (text.empty() || std::filesystem::exists(m_settings, ignored))
-        return;
-    if (!std::ofstream(m_settings, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size())))
+    const settings::Complain complain = [](const std::string& problem) { warning("{}: {}", kFile, problem); };
+    if (!first.empty() && !settings::create(m_settings, first, complain))
         warning("{} can't be written", m_settings.string());
+}
+
+Files::Times Files::times() const
+{
+    Times all{timeOf(m_settings)};
+    for (const std::filesystem::path& file : m_ofCar)
+        all.push_back(timeOf(file));
+    return all;
+}
+
+SettingsText Files::ofAddOn() const
+{
+    return {.file = std::format("{} of the add-on {}", kFile, m_addOn), .json = m_ofAddOn ? m_ofAddOn(kFile) : std::nullopt};
 }
 
 Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, FolderOfAddOn folderOfAddOn, std::string addOn)
@@ -385,27 +319,23 @@ Settings Files::load(const std::vector<std::string>& names, OfAddOn ofAddOn, Fol
     m_ofCar.clear();
     for (const std::string& name : names)
         if (!name.empty() && std::ranges::all_of(name, isPlain) && name.front() != '.')
-            m_ofCar.push_back(m_folder / (name + ".ini"));
+            m_ofCar.push_back(m_folder / (name + ".json"));
 
-    m_written = {timeOf(m_settings)};
-    std::vector<std::string> texts{contentOf(m_settings).value_or("")};
-    texts.push_back(m_fromAddOn = settingsIn(m_ofAddOn));
-    for (const std::filesystem::path& file : m_ofCar) {
-        m_written.push_back(timeOf(file));
-        texts.push_back(contentOf(file).value_or(""));
-    }
-    return settingsFrom(texts, [](const std::string& complaint) { warning("settings: {}", complaint); });
+    m_written = times();
+    m_fromAddOn = this->ofAddOn();
+    const auto textOf = [](const std::filesystem::path& file) { return SettingsText{file.filename().string(), settings::contentOf(file)}; };
+    std::vector<SettingsText> texts{textOf(m_settings), m_fromAddOn};
+    for (const std::filesystem::path& file : m_ofCar)
+        texts.push_back(textOf(file));
+    return settingsFrom(texts, [](const std::string& complaint) { warning("{}", complaint); });
 }
 
 bool Files::hasChanged() const
 {
-    std::vector<std::filesystem::file_time_type> now{timeOf(m_settings)};
-    for (const std::filesystem::path& file : m_ofCar)
-        now.push_back(timeOf(file));
-    if (now != m_written)
+    if (times() != m_written)
         return true;
-    const std::string fromAddOn = settingsIn(m_ofAddOn); // an editor that writes it empties it first
-    return !fromAddOn.empty() && fromAddOn != m_fromAddOn;
+    const std::optional<std::string> now = ofAddOn().json;
+    return now && !now->empty() && now != m_fromAddOn.json; // (an editor that writes it empties it first)
 }
 
 std::optional<std::string> Files::sound(const std::string& name) const
@@ -418,7 +348,7 @@ std::optional<std::string> Files::sound(const std::string& name) const
             return content;
     if (std::optional<std::string> content = shared::contentOf(shared::kSounds, file, m_addOn))
         return content;
-    if (std::optional<std::string> content = contentOf(m_folder / std::u8string(file.begin(), file.end())))
+    if (std::optional<std::string> content = settings::contentOf(m_folder / std::u8string(file.begin(), file.end())))
         return content;
     const auto found = m_builtIn.find(lowered(file));
     return found != m_builtIn.end() ? std::optional(std::string(found->second)) : std::nullopt;
@@ -436,7 +366,7 @@ std::map<std::string, std::string> Files::clips() const
     std::error_code ignored;
     for (const auto& entry : std::filesystem::directory_iterator(m_folder, ignored))
         if (const std::string small = lowered(entry.path().filename().string()); small.ends_with(".cycle"))
-            found.emplace(small, contentOf(entry.path()).value_or(""));
+            found.emplace(small, settings::contentOf(entry.path()).value_or(""));
     return found;
 }
 

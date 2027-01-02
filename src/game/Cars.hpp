@@ -36,10 +36,14 @@ struct Part {
     const Element* element; // 0F8  null: the car hasn't got this part
     std::byte unknown0FC[0x2C];
     int hingeCount;         // 128  how many hinges the game's physics have for it
-    std::byte unknown12C[0x58];
+    std::byte unknown12C[0x21];
+    std::uint8_t isShown;   // 14D  0: never, 1: always, kAsTheModelSays
+    std::byte unknown14E[0x36];
+
+    static constexpr std::uint8_t kAsTheModelSays = 0xFF; ///< what it is for all parts at first
 };
 static_assert(sizeof(Part) == 0x184 && offsetof(Part, seat) == 0x30 && offsetof(Part, parent) == 0x9C);
-static_assert(offsetof(Part, isLoose) == 0xBC && offsetof(Part, element) == 0xF8 && offsetof(Part, hingeCount) == 0x128);
+static_assert(offsetof(Part, isLoose) == 0xBC && offsetof(Part, element) == 0xF8 && offsetof(Part, hingeCount) == 0x128 && offsetof(Part, isShown) == 0x14D);
 
 inline constexpr int kPlaces = 16; ///< left, right, front... see Parts.cpp
 inline constexpr int kKinds = 37;  ///< door, bonnet, mirror...
@@ -243,6 +247,13 @@ inline const CarRecord* recordOf(std::uint32_t number)
 inline void letSwing(Part& part, float low, float high)
 {
     reinterpret_cast<void(__thiscall*)(Part*, float, float)>(address::kLetSwing)(&part, low, high);
+}
+
+/// The game draws the part from now on.
+inline void show(Part& part)
+{
+    part.isShown = Part::kAsTheModelSays;
+    reinterpret_cast<void(__thiscall*)(Part*, bool, int)>(address::kShowPart)(&part, true, 0);
 }
 
 /// The part is shut and fastened again, also after a crash.

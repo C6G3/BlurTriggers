@@ -1,5 +1,6 @@
 #include "Input.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -11,11 +12,20 @@ void Input::hear(UINT message, WPARAM wParam, LPARAM lParam)
     switch (message) {
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
-        if ((HIWORD(lParam) & KF_REPEAT) == 0 && m_news.keys.size() < 16)
+        if ((HIWORD(lParam) & KF_REPEAT) != 0)
+            break;
+        if (m_news.keys.size() < 16)
             m_news.keys.push_back(static_cast<int>(wParam));
+        setDown(static_cast<int>(wParam), true);
+        break;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        setDown(static_cast<int>(wParam), false);
         break;
     case WM_KILLFOCUS: // from now on, nobody says when something comes up
         m_rightDown = false;
+        while (!m_news.held.empty())
+            setDown(m_news.held.back(), false);
         break;
     case WM_INPUT: {
         if (GET_RAWINPUT_CODE_WPARAM(wParam) != RIM_INPUT) // another program is in front
@@ -29,6 +39,19 @@ void Input::hear(UINT message, WPARAM wParam, LPARAM lParam)
     }
     default:
         break;
+    }
+}
+
+void Input::setDown(int code, bool isDown)
+{
+    const auto has = [code](const std::vector<int>& codes) { return std::ranges::find(codes, code) != codes.end(); };
+    const bool wasDown = has(m_news.held);
+    if (isDown && !wasDown)
+        m_news.held.push_back(code);
+    if (!isDown && wasDown) {
+        std::erase(m_news.held, code);
+        if (!has(m_news.cameUp))
+            m_news.cameUp.push_back(code);
     }
 }
 
@@ -64,6 +87,10 @@ void Input::hearMouse(const RAWMOUSE& mouse, DWORD time)
     }
     m_news.left = m_news.left || (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) != 0;
     m_news.middle = m_news.middle || (buttons & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0;
+    if ((buttons & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP)) != 0)
+        setDown(VK_LBUTTON, (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) != 0);
+    if ((buttons & (RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP)) != 0)
+        setDown(VK_MBUTTON, (buttons & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0);
     if ((buttons & RI_MOUSE_WHEEL) != 0)
         m_news.wheel += static_cast<float>(static_cast<short>(mouse.usButtonData)) / WHEEL_DELTA;
 }
@@ -71,7 +98,9 @@ void Input::hearMouse(const RAWMOUSE& mouse, DWORD time)
 Input::News Input::take()
 {
     const std::lock_guard lock(m_mutex);
-    return std::exchange(m_news, {});
+    News news = std::exchange(m_news, {});
+    m_news.held = news.held;
+    return news;
 }
 
 } // namespace triggers

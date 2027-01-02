@@ -5,8 +5,9 @@
 #include "Car.hpp"
 #include "Input.hpp"
 #include "Painter.hpp"
+#include "Scripts.hpp"
 #include "Settings.hpp"
-#include "Sounds.hpp"
+#include "WavSounds.hpp"
 #include "Together.hpp"
 #include "Triggers.hpp"
 #include "game/Cameras.hpp"
@@ -36,9 +37,8 @@ public:
     /// The game gets a car ready for the next picture.
     void onReadyCar(blur::DrawnCar* car);
 
-    void onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    void onWindowMessage(UINT message, WPARAM wParam, LPARAM lParam)
     {
-        m_sounds.setWindow(window);
         m_input.hear(message, wParam, lParam);
     }
 
@@ -112,6 +112,7 @@ private:
     Spot findAt(const std::vector<Handle>& handles, const std::vector<Spot>& spots, const Picture& picture);
     void listen(const Input::News& news, const Picture& picture);
     void use(Spot spot, const Command* command, Event event, float notches);
+    void letGo(const std::vector<int>& cameUp, const std::vector<int>& held);
     void readNumbers(const blur::DrawnCar& car, float seconds);
     Car& carOfScripts() { return m_asked != nullptr ? *m_asked : *m_current; }
     void tellOthers(const Car& car, const std::optional<Car::Done>& done);
@@ -126,7 +127,7 @@ private:
     Input m_input;
     Pointer m_pointer;
     Painter m_painter;
-    Sounds m_sounds;
+    wav::Player m_sounds;
     Frame m_camera; ///< in the world. One hears from there, too
 
     std::uint32_t m_own = 0; ///< the player's own car in this race
@@ -139,6 +140,13 @@ private:
     Spot m_at;                ///< where the pointer is
     Spot m_used;              ///< the one that was used last. It stays while the mouse does, wherever the part goes
     Picture::Pixel m_usedAt;
+
+    /// A button or a key that is still down, and what its trigger wants to run when it comes up.
+    struct Pressed {
+        int code; ///< VK_LBUTTON, VK_MBUTTON, or that of the key
+        Click then;
+    };
+    std::vector<Pressed> m_pressed;
 
     /// What a script wants.
     struct Request {

@@ -74,7 +74,7 @@ bool __fastcall onHearOnce(blur::NetRace* race, void* unused, const blur::NetMes
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (g_game != nullptr)
-        g_game->onWindowMessage(handle, message, wParam, lParam);
+        g_game->onWindowMessage(message, wParam, lParam);
     return g_windowMessage(window, unused, handle, message, wParam, lParam);
 }
 
@@ -140,7 +140,7 @@ DWORD WINAPI startLater(void*)
 } // namespace
 
 // For scripts: BlurScriptHook makes Lua functions of these, car.open("Door Left") and so on. Parts are called as in
-// BlurTriggers.ini. From any thread. They return 1; 0 when the player's car hasn't got the part, or when there is no car now;
+// BlurTriggers.json. From any thread. They return 1; 0 when the player's car hasn't got the part, or when there is no car now;
 // -1 when there is no such part, or when the rest makes no sense.
 
 /// `action`: "open 65", "slide 0 -0.3 0" or "loosen 65". Empty: as such a part usually opens, or when `amount` is 0, back the way
@@ -216,7 +216,7 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersAnimation(const char* c
 
 /// Holds a part of the car the player sits in: turned by so many degrees around a line (a point in the car and a direction), and moved by `shift`
 /// (metres to the right, up, forward) from where it sits otherwise. What is null stays as it was said last; at first the line is that of its
-/// hinge. It stays so until the next call. The steering wheel turns by itself, unless BlurTriggers.ini says otherwise.
+/// hinge. It stays so until the next call. The steering wheel turns by itself, unless BlurTriggers.json says otherwise.
 extern "C" __declspec(dllexport) int __cdecl BlurTriggersHold(const char* part, const float* degrees, const float* line, const float* shift)
 {
     int answer = 0;
@@ -235,7 +235,7 @@ extern "C" __declspec(dllexport) int __cdecl BlurTriggersHold(const char* part, 
 }
 
 /// What the bubble of a trigger says from now on, in the car the player sits in: a text for each of its commands, with a line break in between. An
-/// empty one, or null: what BlurTriggers.ini says.
+/// empty one, or null: what BlurTriggers.json says.
 extern "C" __declspec(dllexport) int __cdecl BlurTriggersLabel(const char* trigger, const char* texts)
 {
     int answer = 0;

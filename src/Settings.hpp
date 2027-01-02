@@ -1,6 +1,21 @@
 #pragma once
-// BlurTriggers.ini: the triggers, and how pointer and bubbles look.
+// BlurTriggers.json: the triggers, and how pointer and bubbles look. docs/MODDING.md explains every name in it:
+//
+//   {
+//       "pointer": { "hide_after": 3, "speed": 1, "size": 1, "middle": false, "dots": true },
+//       "sounds": { "volume": 0.8 },
+//       "cars": { "stay_awake": 60, "steering_wheel": true },
+//       "lan": { "together": true },
+//       "groups": {                                     what several triggers have in common
+//           "Steering wheel": { "part": "SteeringWheel", "view": "inside", "script": "dash.lua", "bubble": { "colour": "28A8FF", "size": 0.4 } }
+//       },
+//       "triggers": {
+//           "Left door": { "part": "Door Left", "point": { "outside": [-0.95, 0.32, -0.17], "inside": [-0.74, 0.45, 0.45] }, "function": "open" },
+//           "Mute": { "group": "Steering wheel", "point": [-0.49, 0.42, 0.55], "button": "left", "function": "mute" }
+//       }
+//   }
 
+#include "SettingsTree.hpp"
 #include "Triggers.hpp"
 
 #include <filesystem>
@@ -24,10 +39,15 @@ struct Settings {
     std::vector<Trigger> triggers;
 };
 
-/// Reads the texts of the ini for all cars and of those for a single one: there a section of the same name changes only the
-/// lines it has, and other sections come in addition. `complain` hears about every line that makes no sense; it then counts
-/// as if it wasn't there.
-Settings settingsFrom(const std::vector<std::string>& texts, const std::function<void(const std::string&)>& complain);
+/// What is in one of those files.
+struct SettingsText {
+    std::string file; ///< as a message calls it
+    std::optional<std::string> json;
+};
+
+/// Reads the file for all cars and those for a single one: there a trigger with the same name changes only what it has itself, and others come in
+/// addition. `complain` hears about everything that makes no sense; it then counts as if it wasn't there.
+Settings settingsFrom(const std::vector<SettingsText>& texts, const settings::Complain& complain);
 
 /// "open 65", "slide 0 -0.3 0" or "loosen 65". Nothing when it is none of these.
 std::optional<Action> actionFrom(std::string_view text);
@@ -39,17 +59,16 @@ using FolderOfAddOn = std::function<std::vector<std::string>(const std::string& 
 /// The sounds inside the plugin, by their names: "door open.wav".
 using BuiltIn = std::map<std::string, std::string_view>;
 
-/// The files with settings, sounds and clips. Next to the plugin is BlurTriggers.ini, for all cars. An add-on car can bring a
-/// BlurTriggers.ini of its own, a folder "audio" with sounds and a folder "animations" with clips. The player can make a folder BlurTriggers
-/// next to the plugin, with settings for a single car, such as chiron.ini, sounds that take the place of those in the plugin, and clips. And there are
-/// the clips and sounds of all other add-ons, by names like "chiron/roof.cycle", see Shared.hpp. The ending can always be left out.
+/// The files with settings, sounds and clips. Next to the plugin is BlurTriggers.json, for all cars. An add-on car can bring a
+/// BlurTriggers.json of its own, a folder "audio" with sounds and a folder "animations" with clips. The player can make a folder BlurTriggers
+/// next to the plugin, with settings for a single car, such as roadster.json, sounds that take the place of those in the plugin, and clips. And there
+/// are the clips and sounds of all other add-ons, by names like "roadster/roof.cycle", see Shared.hpp. The ending can always be left out.
 class Files {
 public:
     Files(const std::filesystem::path& pluginFile, BuiltIn builtIn);
 
-    /// Writes BlurTriggers.ini when there is none yet. It is inside the plugin and not beside it in its zip, because then an
-    /// update would take everybody's own triggers away.
-    void createSettings(std::string_view text) const;
+    /// Writes BlurTriggers.json when there is none yet, with this text: settings::create().
+    void createSettings(std::string_view first) const;
 
     /// Reads the settings for a car: its names in the game, such as "bmw_m3e92_drift", the most exact one last, and what it
     /// brings along; `addOn` is the name of its add-on in the tree. Without a name: only what counts for all.
@@ -68,11 +87,15 @@ public:
     const std::filesystem::path& folder() const { return m_folder; }
 
 private:
+    using Times = std::vector<std::filesystem::file_time_type>;
+    Times times() const;
+    SettingsText ofAddOn() const;
+
     std::filesystem::path m_settings, m_folder;
     BuiltIn m_builtIn;
     std::vector<std::filesystem::path> m_ofCar; ///< also those that aren't there: they may come
-    std::vector<std::filesystem::file_time_type> m_written;
-    std::string m_fromAddOn; ///< what its settings said
+    Times m_written;
+    SettingsText m_fromAddOn; ///< what its settings said
     OfAddOn m_ofAddOn;
     FolderOfAddOn m_folderOfAddOn;
     std::string m_addOn; ///< what the add-on of the car is called in the tree

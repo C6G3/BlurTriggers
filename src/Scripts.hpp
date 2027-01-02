@@ -14,7 +14,7 @@ struct Click {
     std::string function; ///< in there
     std::string part;     ///< "Door Left", or nothing
     Event event;
-    float amount;         ///< how far the wheel was turned, less than 0 towards the player; 1 for a click
+    float amount;         ///< how far the wheel was turned, less than 0 towards the player; 1 for a click, and 0 when it comes up again
     std::string trigger;  ///< its name
 };
 

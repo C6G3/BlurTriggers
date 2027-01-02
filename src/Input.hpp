@@ -20,12 +20,15 @@ public:
         bool left = false, middle = false;
         bool rightClick = false;   ///< short, and without turning anything
         std::vector<int> keys;     ///< that were pressed: virtual key codes of Windows
+        std::vector<int> cameUp;   ///< of these keys, and of VK_LBUTTON and VK_MBUTTON of the mouse. Each once
+        std::vector<int> held;     ///< what is down now
     };
     /// What has happened since the last call.
     News take();
 
 private:
     void hearMouse(const RAWMOUSE& mouse, DWORD time);
+    void setDown(int code, bool isDown);
 
     std::mutex m_mutex;
     News m_news;

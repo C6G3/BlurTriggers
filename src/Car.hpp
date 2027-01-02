@@ -4,7 +4,7 @@
 
 #include "Clip.hpp"
 #include "Settings.hpp"
-#include "Sounds.hpp"
+#include "WavSounds.hpp"
 #include "Triggers.hpp"
 #include "game/Cars.hpp"
 
@@ -34,7 +34,7 @@ public:
     bool is(const blur::Vehicle* vehicle) const { return vehicle != nullptr && vehicle->drawn == m_drawn && vehicle->number == m_number; }
 
     /// Reads which triggers it has, and where. What is open stays open.
-    void readSettings(Sounds& sounds);
+    void readSettings(wav::Player& sounds);
     bool hasNewSettings() const { return m_files.hasChanged(); }
 
     /// A part of it that can be moved.
@@ -81,23 +81,23 @@ public:
         std::string clip;
     };
     /// What such a part does by itself: a click opens it, or shuts it again, and the wheel does it bit by bit.
-    std::optional<Done> use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds);
+    std::optional<Done> use(const Moved& moved, bool isWheel, float notches, const Frame& camera, wav::Player& sounds);
     /// `amount`: 0 is shut, 1 as far as the action goes. Without an action it stays on the way it went last. Nothing: nothing has moved.
-    std::optional<Done> move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds);
+    std::optional<Done> move(const Moved& moved, const Opening& how, float amount, const Frame& camera, wav::Player& sounds);
     /// The same after another player has done it on his PC. He may have sounds that aren't here: then one hears the usual ones.
-    void moveLike(const Done& done, const Frame& camera, Sounds& sounds);
+    void moveLike(const Done& done, const Frame& camera, wav::Player& sounds);
     /// Plays a sound from where a part is.
-    void play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, Sounds& sounds) const;
+    void play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, wav::Player& sounds) const;
 
     /// A sound goes on from where a part is, a fan for example, until this is called again for the same file. `volume` 0 ends it, and `pitch` 2 is
     /// an octave higher. A change comes softly. From outside one hardly hears it.
-    void keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, Sounds& sounds);
+    void keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, wav::Player& sounds);
 
     /// Plays one of its clips up to `amount`: 1 is its end, 0 its beginning. `seconds` for all of it; 0: as long as it is. `sound` is heard for as
     /// long as it moves something. Nothing: it has no such clip.
-    std::optional<Done> animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds);
+    std::optional<Done> animate(const std::string& clip, float amount, float seconds, const std::string& sound, wav::Player& sounds);
     /// The same with a click, which plays it to its end or back, or with the wheel bit by bit.
-    std::optional<Done> animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds);
+    std::optional<Done> animate(const std::string& clip, bool isWheel, float notches, wav::Player& sounds);
     /// How far each of its clips has been played, and where it is going.
     std::vector<std::pair<std::string, Position>> clips() const;
     const std::set<std::string>& badClips() const { return m_badClips; }
@@ -119,7 +119,7 @@ public:
     std::string textOf(const Active& active, std::size_t command) const;
 
     /// Puts every part that is on its way, or open, where it belongs in this picture.
-    void moveParts(float seconds, const Frame& camera, Sounds& sounds);
+    void moveParts(float seconds, const Frame& camera, wav::Player& sounds);
     bool hasOpenParts() const { return !m_seats.empty(); }
 
     /// What the game's physics shall do with a part. It happens where the game does such things itself: Game::onReadyCar().
@@ -173,13 +173,13 @@ private:
     Playing* clipFor(const std::string& key);
     const Playing* clipNamed(const std::string& key) const;
     void forgetWhatTheGameHasMoved();
-    void moveGoing(float seconds, const Frame& camera, Sounds& sounds);
-    void moveClips(float seconds, const Frame& camera, Sounds& sounds);
-    void hum(float seconds, const Frame& camera, Sounds& sounds);
+    void moveGoing(float seconds, const Frame& camera, wav::Player& sounds);
+    void moveClips(float seconds, const Frame& camera, wav::Player& sounds);
+    void hum(float seconds, const Frame& camera, wav::Player& sounds);
     Moved movedPart(blur::Part& part) const;
     Vec3 placeOf(const Active& active, bool isInside) const;
     bool covered(const Active& active, bool inside, const Vec3& eye, const Vec3& localEye, const Vec3& target) const;
-    void prepare(const std::string& sound, Sounds& sounds) const;
+    void prepare(const std::string& sound, wav::Player& sounds) const;
     std::string soundOf(const std::string& sound) const;
 
     std::uint32_t m_handle;

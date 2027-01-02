@@ -3,9 +3,9 @@
 #include "AddOn.hpp"
 #include "Log.hpp"
 #include "Shared.hpp"
+#include "Text.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <exception>
 #include <format>
@@ -54,13 +54,6 @@ std::optional<Line> hingeOfGame(const blur::CarRecord* record, PartName name)
     return found;
 }
 
-std::string lowered(std::string_view text)
-{
-    std::string result(text);
-    std::ranges::transform(result, result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return result;
-}
-
 Box cabinOf(blur::DrawnCar& car)
 {
     const blur::Part* door = partIn(car, {kDoor, 5});
@@ -77,6 +70,14 @@ Box cabinOf(blur::DrawnCar& car)
 /// Where the middle of a part is now, in the world.
 Vec3 middleOf(const blur::Part& part) { return part.shown.toWorld(part.element->seat.toLocal(boxOf(*part.element).middle())); }
 
+/// How a sound arrives at the camera. `volume` is that of a sound which is near.
+wav::Heard heardFrom(const Frame& camera, const Vec3& place, float volume)
+{
+    constexpr float kNear = 3; // metres. Twice as far away it is half as loud
+    const Vec3 way = place - camera.place;
+    return {volume * std::min(kNear / std::max(length(way), kNear), 1.0f), dot(normalized(way, camera.axes.forward), camera.axes.right)};
+}
+
 /// The same way, seen from what the part hangs on: a way is known in the car, but the seat of a part in its parent.
 Way seenFromParent(const blur::Part& part, Way way)
 {
@@ -85,6 +86,17 @@ Way seenFromParent(const blur::Part& part, Way way)
         way.hinge = Line{seat.toLocal(way.hinge->point), seat.axes.toLocal(way.hinge->direction)};
     way.slide = seat.axes.toLocal(way.slide);
     return way;
+}
+
+/// What an action means for this part.
+Way wayOf(const Car::Moved& moved, const Action& action)
+{
+    switch (action.kind) {
+    case Action::Kind::Open: return {moved.hinge, action.degrees, {}};
+    case Action::Kind::Slide: return {std::nullopt, 0, action.slide};
+    case Action::Kind::Lower: return wayIntoTheDoor(moved.name, boxOf(*moved.part->element));
+    default: return {};
+    }
 }
 
 /// Its names in the game, the most exact one last: Dodge_ViperACR_Stock, and more exactly Dodge_ViperACR_Legend_III.
@@ -105,7 +117,7 @@ Car::Car(std::uint32_t handle, const blur::Vehicle& vehicle, const blur::CarReco
 {
 }
 
-void Car::readSettings(Sounds& sounds)
+void Car::readSettings(wav::Player& sounds)
 {
     const std::vector<std::string> names = namesOf(m_record);
     m_active.clear(); // it points into the old settings
@@ -163,7 +175,7 @@ void Car::readSettings(Sounds& sounds)
 Car::Moved Car::movedPart(blur::Part& part) const
 {
     const PartName name = nameOfPart(*m_drawn, part);
-    return {&part, name, usualHinge(name, boxOf(*part.element), hingeOfGame(m_record, name))};
+    return {&part, name, usualHinge(name, boxOf(*part.element), hingeOfGame(m_record, name), m_record != nullptr ? m_record->wheelTilt : 0)};
 }
 
 std::optional<Car::Moved> Car::partOf(PartName name) const
@@ -176,7 +188,7 @@ std::optional<Car::Moved> Car::partOf(PartName name) const
     return same != m_active.end() ? *same->on : movedPart(*part);
 }
 
-/// The game leaves out some parts, for example the side window of the player's driver: they never get a place in the world.
+/// The game leaves out some parts: they never get a place in the world.
 bool Car::isDrawn(const blur::Part& part) const
 {
     constexpr float kFar = 20; // metres
@@ -263,7 +275,7 @@ Car::Position Car::positionOf(const Active& active) const
 
 bool Car::isOpen(const Active& active) const { return active.opensPart() || !active.trigger->clip.empty() ? positionOf(active).aim > 0.5f : active.isOn; }
 
-std::optional<Car::Done> Car::use(const Moved& moved, bool isWheel, float notches, const Frame& camera, Sounds& sounds)
+std::optional<Car::Done> Car::use(const Moved& moved, bool isWheel, float notches, const Frame& camera, wav::Player& sounds)
 {
     if (isInTheCabin(moved.name)) // a steering wheel doesn't open
         return std::nullopt;
@@ -278,7 +290,7 @@ std::optional<Car::Done> Car::use(const Moved& moved, bool isWheel, float notche
     return move(moved, how, moved.part->isLoose ? 0 : aim + notches * kStep, camera, sounds);
 }
 
-std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float amount, const Frame& camera, Sounds& sounds)
+std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float amount, const Frame& camera, wav::Player& sounds)
 {
     blur::Part& part = *moved.part;
     const bool opens = amount > 0.5f;
@@ -300,17 +312,17 @@ std::optional<Car::Done> Car::move(const Moved& moved, const Opening& how, float
     Going& going = m_going[&part];
     if (how.action.kind != Action::Kind::None) {
         going.action = how.action;
-        going.way = {moved.hinge, how.action.kind == Action::Kind::Open ? how.action.degrees : 0, how.action.slide};
+        going.way = wayOf(moved, how.action);
     }
     going.seconds = how.seconds;
     going.sounds = how.sounds;
-    if (going.way.slide != Vec3{} && how.sounds.move.empty()) // that is a motor, which one hears all the way
+    if (going.action.hasMotor() && how.sounds.move.empty()) // that one hears all the way
         going.sounds = {"", "", amount > 0 ? how.sounds.open : how.sounds.close};
     going.motion.moveTo(amount);
     return Done{moved.name, {going.action, how.seconds, how.sounds}, going.motion.aim(), ""};
 }
 
-void Car::moveLike(const Done& done, const Frame& camera, Sounds& sounds)
+void Car::moveLike(const Done& done, const Frame& camera, wav::Player& sounds)
 {
     const auto instead = [this](std::string& sound, const std::string& ours) {
         if (!sound.empty() && !m_files.sound(sound))
@@ -336,7 +348,7 @@ void Car::moveLike(const Done& done, const Frame& camera, Sounds& sounds)
 std::string Car::soundOf(const std::string& sound) const { return std::format("{}/{}", m_number, sound); }
 
 /// Reads it now, so that nothing has to wait when it is heard.
-void Car::prepare(const std::string& sound, Sounds& sounds) const
+void Car::prepare(const std::string& sound, wav::Player& sounds) const
 {
     if (sound.empty() || sounds.has(soundOf(sound)))
         return;
@@ -346,7 +358,7 @@ void Car::prepare(const std::string& sound, Sounds& sounds) const
     sounds.add(soundOf(sound), content.value_or(""));
 }
 
-void Car::play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, Sounds& sounds) const
+void Car::play(const std::string& sound, const blur::Part& part, float volume, const Frame& camera, wav::Player& sounds) const
 {
     if (sound.empty())
         return;
@@ -354,7 +366,7 @@ void Car::play(const std::string& sound, const blur::Part& part, float volume, c
     sounds.play(soundOf(sound), heardFrom(camera, middleOf(part), m_settings.volume * volume));
 }
 
-void Car::keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, Sounds& sounds)
+void Car::keepSounding(const std::string& sound, const blur::Part& part, float volume, float pitch, wav::Player& sounds)
 {
     const std::string name = lowered(sound);
     if (volume <= 0 && !m_humming.contains(name))
@@ -366,7 +378,7 @@ void Car::keepSounding(const std::string& sound, const blur::Part& part, float v
     humming.wantedPitch = std::clamp(pitch, 0.25f, 4.0f);
 }
 
-void Car::hum(float seconds, const Frame& camera, Sounds& sounds)
+void Car::hum(float seconds, const Frame& camera, wav::Player& sounds)
 {
     constexpr float kSoftly = 0.25f, kGone = 0.004f, kThroughGlass = 0.2f;
     if (seconds <= 0) // the race stands still, and so does this
@@ -378,7 +390,7 @@ void Car::hum(float seconds, const Frame& camera, Sounds& sounds)
         humming.pitch += (humming.wantedPitch - humming.pitch) * share;
         if (humming.wantedVolume == 0 && humming.volume < kGone)
             return true;
-        Heard heard = heardFrom(camera, middleOf(*humming.part), m_settings.volume * humming.volume * walls);
+        wav::Heard heard = heardFrom(camera, middleOf(*humming.part), m_settings.volume * humming.volume * walls);
         heard.pitch = humming.pitch;
         sounds.keepPlaying(&humming, soundOf(sound), heard);
         return false;
@@ -411,7 +423,7 @@ std::string Car::textOf(const Active& active, std::size_t command) const
     return isOpen(active) ? own.textOpen : own.textShut;
 }
 
-void Car::moveParts(float seconds, const Frame& camera, Sounds& sounds)
+void Car::moveParts(float seconds, const Frame& camera, wav::Player& sounds)
 {
     forgetWhatTheGameHasMoved();
     moveGoing(seconds, camera, sounds);
@@ -473,13 +485,13 @@ void Car::forgetWhatTheGameHasMoved()
     });
 }
 
-void Car::moveGoing(float seconds, const Frame& camera, Sounds& sounds)
+void Car::moveGoing(float seconds, const Frame& camera, wav::Player& sounds)
 {
     constexpr float kAjar = 0.1f;
     std::erase_if(m_going, [&](auto& entry) {
         blur::Part& part = *entry.first;
         Going& going = entry.second;
-        const bool hasMotor = !going.sounds.move.empty() || going.way.slide != Vec3{};
+        const bool hasMotor = !going.sounds.move.empty() || going.action.hasMotor();
         const float before = going.motion.amount();
         going.motion.update(seconds, going.seconds, hasMotor ? Motion::Drive::Motor : Motion::Drive::Push);
         const float amount = going.motion.amount();
@@ -554,7 +566,7 @@ Car::Playing* Car::clipFor(const std::string& key)
     return found != m_clips.end() ? &found->second : nullptr;
 }
 
-std::optional<Car::Done> Car::animate(const std::string& clip, float amount, float seconds, const std::string& sound, Sounds& sounds)
+std::optional<Car::Done> Car::animate(const std::string& clip, float amount, float seconds, const std::string& sound, wav::Player& sounds)
 {
     constexpr float kShortest = 0.05f; // seconds
     const std::string key = keyOfClip(clip);
@@ -569,7 +581,7 @@ std::optional<Car::Done> Car::animate(const std::string& clip, float amount, flo
     return Done{{}, {{}, playing.seconds, {"", "", sound}}, playing.position.aim, key};
 }
 
-std::optional<Car::Done> Car::animate(const std::string& clip, bool isWheel, float notches, Sounds& sounds)
+std::optional<Car::Done> Car::animate(const std::string& clip, bool isWheel, float notches, wav::Player& sounds)
 {
     const Playing* playing = clipFor(keyOfClip(clip));
     if (playing == nullptr)
@@ -586,7 +598,7 @@ std::vector<std::pair<std::string, Car::Position>> Car::clips() const
     return all;
 }
 
-void Car::moveClips(float seconds, const Frame& camera, Sounds& sounds)
+void Car::moveClips(float seconds, const Frame& camera, wav::Player& sounds)
 {
     for (auto& [name, playing] : m_clips) {
         auto& [amount, aim] = playing.position;

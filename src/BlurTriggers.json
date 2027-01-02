@@ -1,0 +1,36 @@
+// The settings of the plugin BlurTriggers for all cars. You can change this file while the game runs: save it, and go back to the game.
+// If a name is missing, the plugin uses its usual value. BlurTriggers.log shows errors.
+// More about each name, with examples: https://github.com/C6G3/BlurTriggers/blob/main/docs/MODDING.md
+//
+// pointer
+//   hide_after      the seconds until the pointer goes away. 0: it stays
+//   speed, size     2 is two times as fast, or two times as large
+//   middle          true: the middle of the screen is the pointer
+//   dots            true: small dots show what you can click
+// sounds
+//   volume          0 to 1, for doors, lids and motors
+// cars
+//   stay_awake      the seconds for which you can use the triggers of a car after you get out of it
+//   steering_wheel  true: the steering wheel turns with the hands of the driver, in all cars
+// lan
+//   together        true: all players in your network see and hear what the other players open
+// triggers          the items that you can click in all cars. Each trigger has a name
+//   part            the part of the car. A car without this part does not have the trigger
+//   text            the text near the pointer: closed | open
+//   function        what a click does. "open" opens or closes the part
+{
+    "pointer": { "hide_after": 3, "speed": 1, "size": 1, "middle": false, "dots": true },
+    "sounds": { "volume": 0.8 },
+    "cars": { "stay_awake": 60, "steering_wheel": true },
+    "lan": { "together": true },
+    "triggers": {
+        "Left door": { "part": "Door Left", "text": "Open door | Close door", "function": "open" },
+        "Right door": { "part": "Door Right", "text": "Open door | Close door", "function": "open" },
+        "Left window": { "part": "Window Left", "text": "Window down | Window up", "function": "open" },
+        "Right window": { "part": "Window Right", "text": "Window down | Window up", "function": "open" },
+        "Bonnet": { "part": "Bonnet", "text": "Open bonnet | Close bonnet", "function": "open" },
+        "Boot": { "part": "Boot", "text": "Open boot | Close boot", "function": "open" },
+        "Left mirror": { "part": "Mirror Left", "text": "Fold mirror | Unfold mirror", "function": "open" },
+        "Right mirror": { "part": "Mirror Right", "text": "Fold mirror | Unfold mirror", "function": "open" }
+    }
+}

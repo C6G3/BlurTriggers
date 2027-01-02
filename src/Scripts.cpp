@@ -14,6 +14,7 @@ const char* nameOf(Event event)
     case Event::Right: return "right";
     case Event::Middle: return "middle";
     case Event::Wheel: return "wheel";
+    case Event::Release: return "release";
     default: return "key";
     }
 }

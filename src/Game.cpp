@@ -58,6 +58,15 @@ void turnSteeringWheel(blur::DrawnCar& car)
     wheel->seat = seat.turnedAround(parent.toLocal(middle), parent.axes.toLocal(axis), driver->turned);
 }
 
+/// In a race the game leaves out the glass beside the driver, in every car: as if that window always were open. Here it is there and shut, and the player opens
+/// it himself. So it is in all cars, because the others of a race in a local network see it, too.
+void putBackTheGlass(blur::DrawnCar& car)
+{
+    for (blur::Part& window : car.parts[kWindow].places)
+        if (window.element != nullptr && window.isShown == 0 && !window.isGone)
+            blur::show(window);
+}
+
 /// The session with those who can be told something, or null.
 const blur::NetSession* sessionToTell()
 {
@@ -67,7 +76,11 @@ const blur::NetSession* sessionToTell()
 
 } // namespace
 
-Game::Game(const Files& files) : m_files(files), m_isShared(shared::mount(files.folder())) { info("{} triggers", m_files.load({}, {}).triggers.size()); }
+Game::Game(const Files& files)
+    : m_files(files), m_isShared(shared::mount(files.folder())), m_sounds([](const std::string& problem) { warning("{}", problem); })
+{
+    info("{} triggers", m_files.load({}, {}).triggers.size());
+}
 
 void Game::onCameras(const blur::Cameras& cameras, float seconds)
 {
@@ -97,6 +110,8 @@ void Game::onCameras(const blur::Cameras& cameras, float seconds)
 
     const bool isPlaying = feed->mayChange && feed->isShown;
     Input::News news = m_input.take();
+    const std::vector<int> held = news.held;
+    letGo(news.cameUp, held);
     const Clock::time_point before = std::exchange(m_lastPicture, Clock::now());
     if (m_lastPicture - before > kPause) // meanwhile the mouse was used for something else, such as a menu
         news = {};
@@ -115,6 +130,7 @@ void Game::onCameras(const blur::Cameras& cameras, float seconds)
     m_at = isPlaying && m_pointer.isAwake() ? findAt(handles, spots, picture) : Spot{};
     if (m_at)
         listen(news, picture);
+    letGo({}, held); // a short click comes up in the same picture
 
     hearOthers();
     answerScripts();
@@ -129,6 +145,7 @@ void Game::onCameras(const blur::Cameras& cameras, float seconds)
 
 void Game::forgetRace()
 {
+    letGo({}, {});
     m_cars.clear();
     m_current = m_asked = nullptr;
     m_at = m_used = {};
@@ -272,8 +289,28 @@ void Game::use(Spot spot, const Command* command, Event event, float notches)
         return;
     }
     m_asked = &car;
-    if (!command->script.empty() && !runScript({car.number(), command->script, command->function, trigger.part ? nameOf(*trigger.part) : "", event, notches, trigger.name}))
+    Click click{car.number(), command->script, command->function, trigger.part ? nameOf(*trigger.part) : "", event, notches, trigger.name};
+    if (!command->script.empty() && !runScript(click))
         warning("\"{}\": {} can't run, that needs the plugin BlurScriptHook, 0.10 or newer", trigger.name, command->script);
+    const int code = event == Event::Left ? VK_LBUTTON : event == Event::Middle ? VK_MBUTTON : event == Event::Key ? command->key : 0;
+    if (!command->release.empty() && code != 0) {
+        click.function = command->release;
+        click.event = Event::Release;
+        click.amount = 0;
+        m_pressed.push_back({code, std::move(click)});
+    }
+}
+
+/// Tells the scripts that want to know it what has come up, or isn't down any more. Where the pointer is now doesn't matter.
+void Game::letGo(const std::vector<int>& cameUp, const std::vector<int>& held)
+{
+    const auto has = [](const std::vector<int>& codes, int code) { return std::ranges::find(codes, code) != codes.end(); };
+    std::erase_if(m_pressed, [&](const Pressed& pressed) {
+        const bool isUp = has(cameUp, pressed.code) || !has(held, pressed.code);
+        if (isUp)
+            runScript(pressed.then);
+        return isUp;
+    });
 }
 
 /// The other players of a race see it, too, when they have the plugin. What another add-on has isn't sent to them: they don't see such a clip, and
@@ -519,6 +556,7 @@ void Game::onReadyCar(blur::DrawnCar* car)
 {
     if (m_turnsWheels)
         turnSteeringWheel(*car);
+    putBackTheGlass(*car);
     std::vector<Car::Order> orders;
     {
         const std::lock_guard lock(m_mutex);

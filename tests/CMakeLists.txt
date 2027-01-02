@@ -4,7 +4,7 @@ target_link_libraries(triggers_test PRIVATE blur_triggers)
 add_test(NAME triggers COMMAND triggers_test)
 # The settings and the sounds as they are at first, and a clip: a roof that lifts itself and slides back.
 target_compile_definitions(triggers_test PRIVATE
-    FIRST_SETTINGS="${PROJECT_SOURCE_DIR}/src/BlurTriggers.ini"
+    FIRST_SETTINGS="${PROJECT_SOURCE_DIR}/src/BlurTriggers.json"
     CLIP="${CMAKE_CURRENT_SOURCE_DIR}/roof.cycle"
     SOUNDS="${PROJECT_SOURCE_DIR}/sounds"
     ADDONS="$<TARGET_FILE:fake_BlurAddOns>")
